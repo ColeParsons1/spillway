@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+._*
+# scratch renders (the committed demos live in players/)
+out/
+*.tmp.html
