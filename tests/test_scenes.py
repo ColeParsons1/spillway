@@ -1,0 +1,81 @@
+import unittest
+
+from spillway.scenes import SCENES, get_scene
+
+
+class SceneTest(unittest.TestCase):
+    def test_divergence_stays_small_during_plume(self):
+        scene = get_scene("plume", n=32)
+        sim = scene.make_solver()
+        for frame in range(25):
+            scene.sources(sim, frame)
+            sim.step()
+            self.assertLess(sim.max_divergence(), 1e-4)
+
+    def test_dye_mass_roughly_conserved_without_sources(self):
+        # Raw semi-Lagrangian advection (mass fixer off): only roughly conserved.
+        scene = get_scene("calm", n=32)
+        sim = scene.make_solver()
+        sim.conserve_dye = False
+        m0 = sim.dye_mass()
+        self.assertGreater(m0, 10)
+        for _ in range(30):
+            sim.step()
+        drift = abs(sim.dye_mass() - m0) / m0
+        self.assertLess(drift, 0.15, "dye mass drifted by %.2f%%" % (100 * drift))
+
+    def test_obstacle_scene_keeps_solids_still(self):
+        scene = get_scene("obstacles", n=32)
+        sim = scene.make_solver()
+        self.assertTrue(any(sim.solid))
+        for frame in range(20):
+            scene.sources(sim, frame)
+            sim.step()
+        n = sim.nx
+        worst = 0.0
+        for c, s in enumerate(sim.solid):
+            if s:
+                uu, vv = sim.cell_velocity(c % n, c // n)
+                worst = max(worst, abs(uu) + abs(vv))
+        self.assertLess(worst, 1e-12)
+
+    def test_drops_sink(self):
+        scene = get_scene("drops", n=32, seed=1)
+        sim = scene.make_solver()
+        def centroid_y():
+            m = sim.dye_mass()
+            return sum((c // sim.nx + 0.5) * d for c, d in enumerate(sim.dye)) / m
+        scene.sources(sim, 0)
+        y0 = centroid_y()
+        for frame in range(1, 30):
+            scene.sources(sim, frame)
+            sim.step()
+        self.assertLess(centroid_y(), y0 - 1.0)
+
+    def test_all_scenes_registered(self):
+        self.assertEqual(sorted(SCENES), ["calm", "drops", "obstacles", "plume"])
+
+
+class SceneDeterminismTest(unittest.TestCase):
+    def run_scene(self, name, seed):
+        scene = get_scene(name, n=24, seed=seed)
+        sim = scene.make_solver()
+        for frame in range(15):
+            scene.sources(sim, frame)
+            sim.step()
+        return sim.dye, sim.u, sim.v
+
+    def test_same_seed_same_result(self):
+        for name in ("plume", "obstacles", "drops"):
+            self.assertEqual(self.run_scene(name, 4), self.run_scene(name, 4))
+
+    def test_different_seed_differs(self):
+        self.assertNotEqual(self.run_scene("plume", 1)[0], self.run_scene("plume", 2)[0])
+
+    def test_unknown_scene_raises(self):
+        with self.assertRaises(ValueError):
+            get_scene("volcano")
+
+
+if __name__ == "__main__":
+    unittest.main()
