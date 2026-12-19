@@ -101,7 +101,11 @@ count; verified at 16-96 cells per side and the sample runs above.
     with no fixer (measured 7e-16 relative drift over 60 `calm` steps at
     32x32, against 16% for raw semi-Lagrangian), never produces negative dye
     or new maxima, and never leaks dye into obstacles
-  - diagnostics: per-cell divergence, dye mass, kinetic energy, cell-centred velocity
+  - vorticity confinement (`vorticity=eps`, off by default): a force along
+    N x omega that re-energises eddies smeared out by numerical dissipation;
+    applied before projection, so divergence stays at round-off (in the
+    `calm` box, eps 0.5 keeps over 1.2x the enstrophy after 40 steps)
+  - diagnostics: per-cell vorticity (`curl()`), divergence, dye mass, kinetic energy, cell-centred velocity
 - **Scenes** (`spillway/scenes.py`)
   - `plume`: hot smoke rising from a wobbling floor nozzle
   - `obstacles`: a plume deflected by a cylinder and an inclined baffle
@@ -164,6 +168,7 @@ Options:
 | `--size` | 64 | grid cells per side, 12-160 (96 works too, about 2.5x slower) |
 | `--seed` | 0 | seed for nozzle jitter and drop schedule |
 | `--substeps` | 1 | solver steps per recorded frame (at least 1) |
+| `--vorticity` | 0 | vorticity confinement strength (0.3-1 keeps small eddies alive) |
 | `--advection` | scene's | dye transport: `flux` (conservative) or `semi-lagrangian` |
 | `--out` | `player.html` | output file (directories are created) |
 
@@ -244,9 +249,6 @@ Most future milestones defend or sharpen the numerical correctness:
 - **MacCormack / BFECC advection** for sharper dye, landed with the
   existing mass-conservation tests tightened rather than relaxed (the
   fixer's 1e-9 bar must survive the new scheme).
-- **Vorticity confinement** to keep small eddies alive at low resolution,
-  with the invariant that post-projection divergence stays at round-off
-  after the confinement force.
 - **Open (outflow) boundaries** and inflow jets, with the pressure
   null-space handling re-proven (the closed-box pin no longer applies
   verbatim).

@@ -101,7 +101,7 @@ class FluidSolver:
                  viscosity: float = 0.0, diffusion: float = 0.0,
                  buoyancy: float = 0.0, dye_decay: float = 0.0,
                  diffuse_iters: int = 8, solid=None, conserve_dye: bool = True,
-                 dye_advection: str = "semi-lagrangian"):
+                 dye_advection: str = "semi-lagrangian", vorticity: float = 0.0):
         self.nx, self.ny = nx, ny
         self.dt = dt
         self.viscosity = viscosity
@@ -113,6 +113,9 @@ class FluidSolver:
         if dye_advection not in DYE_ADVECTION:
             raise ValueError("dye_advection must be one of %s" % ", ".join(DYE_ADVECTION))
         self.dye_advection = dye_advection
+        if vorticity < 0.0:
+            raise ValueError("vorticity confinement strength must be >= 0")
+        self.vorticity = vorticity
         self.last_dye_substeps = 1
         self.time = 0.0
         self.steps = 0
@@ -463,6 +466,56 @@ class FluidSolver:
                 q1 = [x * k for x in q1]
         self.dye = q1
 
+    def curl(self):
+        """Vorticity dv/dx - du/dy at every cell centre (0 in obstacles)."""
+        nx, ny = self.nx, self.ny
+        vel = [self.cell_velocity(c % nx, c // nx) for c in range(nx * ny)]
+        solid = self.solid
+        w = [0.0] * (nx * ny)
+        for c in self.fluid_cells:
+            j, i = divmod(c, nx)
+            l = c - 1 if i > 0 and not solid[c - 1] else c
+            r = c + 1 if i < nx - 1 and not solid[c + 1] else c
+            b = c - nx if j > 0 and not solid[c - nx] else c
+            t = c + nx if j < ny - 1 and not solid[c + nx] else c
+            dx = (r % nx) - (l % nx) or 1
+            dy = (t // nx) - (b // nx) or 1
+            w[c] = (vel[r][1] - vel[l][1]) / dx - (vel[t][0] - vel[b][0]) / dy
+        return w
+
+    def apply_vorticity_confinement(self):
+        """Fedkiw-style confinement: push along N x omega, where N points up
+        the gradient of |omega|, to re-energise eddies that numerical
+        dissipation smears out.  Applied before projection, so the stored
+        field stays divergence free."""
+        eps = self.vorticity
+        if eps <= 0.0:
+            return
+        nx, ny, dt, solid = self.nx, self.ny, self.dt, self.solid
+        w = self.curl()
+        aw = [abs(x) for x in w]
+        fx = [0.0] * (nx * ny)
+        fy = [0.0] * (nx * ny)
+        for c in self.fluid_cells:
+            j, i = divmod(c, nx)
+            if i == 0 or i == nx - 1 or j == 0 or j == ny - 1:
+                continue
+            gx = 0.5 * (aw[c + 1] - aw[c - 1])
+            gy = 0.5 * (aw[c + nx] - aw[c - nx])
+            g = math.sqrt(gx * gx + gy * gy)
+            if g < 1e-10:
+                continue
+            fx[c] = eps * (gy / g) * w[c]
+            fy[c] = -eps * (gx / g) * w[c]
+        nu = nx + 1
+        u, v = self.u, self.v
+        for f in self.u_open:
+            j, i = divmod(f, nu)
+            c = j * nx + i
+            u[f] += dt * 0.5 * (fx[c - 1] + fx[c])
+        for f in self.v_open:
+            v[f] += dt * 0.5 * (fy[f - nx] + fy[f])
+
     def apply_buoyancy(self):
         if self.buoyancy == 0.0:
             return
@@ -505,6 +558,7 @@ class FluidSolver:
     # --------------------------------------------------------------- step
     def step(self):
         self.apply_buoyancy()
+        self.apply_vorticity_confinement()
         self.diffuse_velocity()
         self.project()
         self.advect_velocity()

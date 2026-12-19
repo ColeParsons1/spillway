@@ -28,10 +28,10 @@ def validate(frames, n, substeps):
 
 
 def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
-             progress=None, advection=None):
+             progress=None, advection=None, vorticity=None):
     """Run a scene; return (meta, dye_frames, solid_mask, stats).
 
-    ``advection`` overrides the solver's dye transport scheme
+    ``vorticity`` sets the vorticity-confinement strength.  ``advection`` overrides the solver's dye transport scheme
     (``"semi-lagrangian"`` or ``"flux"``).
     """
     validate(frames, n, substeps)
@@ -41,6 +41,10 @@ def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
         if advection not in DYE_ADVECTION:
             raise ValueError("unknown advection %r (choose from %s)" % (advection, ", ".join(DYE_ADVECTION)))
         sim.dye_advection = advection
+    if vorticity is not None:
+        if vorticity < 0.0:
+            raise ValueError("--vorticity must be >= 0")
+        sim.vorticity = vorticity
     dye_frames, stats = [], []
     for frame in range(frames):
         for _ in range(substeps):
@@ -69,10 +73,14 @@ def main(argv=None):
     ap.add_argument("--out", default="player.html")
     ap.add_argument("--advection", choices=DYE_ADVECTION, default=None,
                     help="dye transport: flux (conservative) or semi-lagrangian")
+    ap.add_argument("--vorticity", type=float, default=None,
+                    help="vorticity confinement strength (0 = off; 0.3-1 keeps eddies alive)")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
     try:
         validate(args.frames, args.size, args.substeps)
+        if args.vorticity is not None and args.vorticity < 0:
+            raise ValueError("--vorticity must be >= 0")
     except ValueError as exc:
         ap.error(str(exc))
 
@@ -88,7 +96,8 @@ def main(argv=None):
     print("spillway: scene=%s grid=%dx%d frames=%d seed=%d"
           % (args.scene, args.size, args.size, args.frames, args.seed))
     meta, frames, solid, stats = simulate(args.scene, args.frames, args.size,
-                                          args.seed, args.substeps, progress, args.advection)
+                                          args.seed, args.substeps, progress, args.advection,
+                                          args.vorticity)
     out_dir = os.path.dirname(args.out)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
