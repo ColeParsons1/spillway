@@ -124,6 +124,8 @@ class FluidSolver:
         self.u = [0.0] * ((nx + 1) * ny)
         self.v = [0.0] * (nx * (ny + 1))
         self.dye = [0.0] * n
+        self.dye2 = [0.0] * n      # second dye colour (passive, also buoyant)
+        self._dye2_used = False
         self.solid = [False] * n if solid is None else [bool(s) for s in solid]
         if len(self.solid) != n:
             raise ValueError("solid mask has wrong size")
@@ -262,6 +264,7 @@ class FluidSolver:
         self.u = [x if k in uo else 0.0 for k, x in enumerate(self.u)]
         self.v = [x if k in vo else 0.0 for k, x in enumerate(self.v)]
         self.dye = [0.0 if s else d for s, d in zip(self.solid, self.dye)]
+        self.dye2 = [0.0 if s else d for s, d in zip(self.solid, self.dye2)]
 
     # ------------------------------------------------------------ diagnostics
     def divergence(self):
@@ -276,6 +279,9 @@ class FluidSolver:
 
     def dye_mass(self):
         return sum(self.dye)
+
+    def dye2_mass(self):
+        return sum(self.dye2)
 
     def cell_velocity(self, i, j):
         """Velocity interpolated to the centre of cell (i, j)."""
@@ -328,6 +334,8 @@ class FluidSolver:
     def diffuse_dye(self):
         a = self.diffusion * self.dt
         self._diffuse(self.dye, self.fluid_cells, self.cell_nb, a)
+        if self._dye2_used:
+            self._diffuse(self.dye2, self.fluid_cells, self.cell_nb, a)
 
     @staticmethod
     def _sample(q, w, hgt, ox, oy, x, y):
@@ -392,6 +400,8 @@ class FluidSolver:
         if self.dye_decay > 0.0:
             k = max(0.0, 1.0 - self.dye_decay * self.dt)
             self.dye = [x * k for x in self.dye]
+            if self._dye2_used:
+                self.dye2 = [x * k for x in self.dye2]
 
     def advect_dye_flux(self, max_courant=0.5):
         """Conservative finite-volume dye transport (MUSCL, minmod limiter).
@@ -413,8 +423,12 @@ class FluidSolver:
                 worst = out
         sub = max(1, int(math.ceil(worst * dt / max_courant - 1e-12)))
         self.last_dye_substeps = sub
-        h = dt / sub
-        q = self.dye
+        self.dye = self._flux_transport(self.dye, sub, dt / sub)
+        if self._dye2_used:
+            self.dye2 = self._flux_transport(self.dye2, sub, dt / sub)
+
+    def _flux_transport(self, q, sub, h):
+        u, v = self.u, self.v
         for _ in range(sub):
             q = list(q)
             src = list(q)
@@ -439,11 +453,16 @@ class FluidSolver:
                     flux = c * qc
                     q[L] -= flux
                     q[R] += flux
-        self.dye = q
+        return q
 
     def advect_dye_semi_lagrangian(self):
+        self.dye = self._sl_transport(self.dye)
+        if self._dye2_used:
+            self.dye2 = self._sl_transport(self.dye2)
+
+    def _sl_transport(self, q0):
         nx, ny = self.nx, self.ny
-        u, v, q0 = self.u, self.v, self.dye
+        u, v = self.u, self.v
         self._u_src, self._v_src = u, v
         q1 = [0.0] * (nx * ny)
         sample = self._sample
@@ -465,7 +484,7 @@ class FluidSolver:
             if after > 1e-12 and before > 0.0:
                 k = before / after
                 q1 = [x * k for x in q1]
-        self.dye = q1
+        return q1
 
     def curl(self):
         """Vorticity dv/dx - du/dy at every cell centre (0 in obstacles)."""
@@ -522,11 +541,19 @@ class FluidSolver:
             return
         k = self.buoyancy * self.dt * 0.5
         nx, dye, v = self.nx, self.dye, self.v
+        if self._dye2_used:
+            dye = [a + b for a, b in zip(dye, self.dye2)]
         for f in self.v_open:
             v[f] += k * (dye[f] + dye[f - nx])
 
     # ------------------------------------------------------------ sources
-    def add_dye(self, ci, cj, radius, amount):
+    def add_dye(self, ci, cj, radius, amount, channel=0):
+        """Add dye in a disc; ``channel`` 1 is the second dye colour."""
+        if channel not in (0, 1):
+            raise ValueError("dye channel must be 0 or 1")
+        if channel == 1:
+            self._dye2_used = True
+        field = self.dye2 if channel else self.dye
         nx, ny = self.nx, self.ny
         r2 = radius * radius
         for j in range(max(0, int(cj - radius) - 1), min(ny, int(cj + radius) + 2)):
@@ -534,7 +561,7 @@ class FluidSolver:
                 dx, dy = i + 0.5 - ci, j + 0.5 - cj
                 c = j * nx + i
                 if dx * dx + dy * dy <= r2 and not self.solid[c]:
-                    self.dye[c] += amount
+                    field[c] += amount
 
     def add_velocity(self, ci, cj, radius, vx, vy):
         """Set velocity in a disc (centre in grid units) to (vx, vy)."""

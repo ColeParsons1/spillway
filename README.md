@@ -106,6 +106,9 @@ count; verified at 16-96 cells per side and the sample runs above.
     with no fixer (measured 7e-16 relative drift over 60 `calm` steps at
     32x32, against 16% for raw semi-Lagrangian), never produces negative dye
     or new maxima, and never leaks dye into obstacles
+  - a second dye colour (`add_dye(..., channel=1)`, `dye2`): transported,
+    diffused, decayed and (for the semi-Lagrangian scheme) mass-fixed
+    separately, and buoyant like the first; it costs nothing until used
   - vorticity confinement (`vorticity=eps`, off by default): a force along
     N x omega that re-energises eddies smeared out by numerical dissipation;
     applied before projection, so divergence stays at round-off (in the
@@ -324,7 +327,7 @@ Most future milestones defend or sharpen the numerical correctness:
   null-space handling re-proven (the closed-box pin no longer applies
   verbatim).
 - Temperature as a separate field from smoke density
-- A second dye colour and colour mixing in the player
+- Colour mixing of the two dye channels in the player
 - Interactive mode: paint obstacles in the browser and replay a fresh run
 
 ## License
