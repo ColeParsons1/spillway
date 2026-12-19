@@ -52,6 +52,28 @@ class ProjectionTest(unittest.TestCase):
         sim.project()
         self.assertLess(sim.max_divergence(), 1e-4)
 
+    def test_wall_splitting_the_box_still_projects(self):
+        # a full-height wall leaves two sealed regions, each with its own
+        # pressure null space; a single pin made the matrix singular
+        for n, wall in ((8, 5), (16, 2), (32, 20)):
+            mask = [i == wall for j in range(n) for i in range(n)]
+            sim = FluidSolver(n, n, solid=mask)
+            self.assertEqual(len(sim.pins), 2)
+            random_field(sim, seed=n)
+            sim.project()
+            self.assertLess(sim.max_divergence(), 1e-10)
+            self.assertLess(max(abs(p) for p in sim.pressure), 1e3)
+
+    def test_sealed_pocket_inside_an_obstacle_ring(self):
+        n = 24
+        ring = [9 <= ((i + 0.5 - 12) ** 2 + (j + 0.5 - 12) ** 2) ** 0.5 <= 11
+                for j in range(n) for i in range(n)]
+        sim = FluidSolver(n, n, solid=ring)
+        self.assertEqual(len(sim.pins), 2)
+        random_field(sim, seed=11)
+        sim.project()
+        self.assertLess(sim.max_divergence(), 1e-10)
+
     def test_projection_is_idempotent(self):
         sim = FluidSolver(24, 24)
         random_field(sim, seed=3)

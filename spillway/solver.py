@@ -181,14 +181,18 @@ class FluidSolver:
                                    and (nj * nx + ni) in v_open_set))
 
         # Pressure matrix: diag = number of open faces, off-diag = -1.
+        # Every connected fluid region has its own constant null space, so
+        # one cell per region is pinned to zero pressure (an obstacle wall
+        # that splits the box would otherwise leave the matrix singular).
         n = nx * ny
-        pin = self.fluid_cells[0] if self.fluid_cells else -1
-        self.pin = pin
+        self.pins = pins = self._region_pins()
+        self.pin = pins[0] if pins else -1
+        pinned = set(pins)
         rows = []
         for c in range(n):
             j, i = divmod(c, nx)
             row = {}
-            if solid[c] or c == pin:
+            if solid[c] or c in pinned:
                 row[c] = 1.0
             else:
                 cnt = 0
@@ -196,12 +200,34 @@ class FluidSolver:
                     if fluid(ni, nj):
                         cnt += 1
                         nc = nj * nx + ni
-                        if nc < c and nc != pin:
+                        if nc < c and nc not in pinned:
                             row[nc] = -1.0
                 row[c] = float(cnt) if cnt else 1.0
             rows.append(row)
         self._chol = BandedCholesky(n, nx, rows)
         self._zero_closed()
+
+    def _region_pins(self):
+        """Lowest-index cell of every 4-connected fluid region."""
+        nx, ny, solid = self.nx, self.ny, self.solid
+        seen = bytearray(nx * ny)
+        pins = []
+        for start in self.fluid_cells:
+            if seen[start]:
+                continue
+            pins.append(start)
+            seen[start] = 1
+            stack = [start]
+            while stack:
+                c = stack.pop()
+                j, i = divmod(c, nx)
+                for ni, nj in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):
+                    if 0 <= ni < nx and 0 <= nj < ny:
+                        nc = nj * nx + ni
+                        if not seen[nc] and not solid[nc]:
+                            seen[nc] = 1
+                            stack.append(nc)
+        return pins
 
     def _zero_closed(self):
         uo = set(self.u_open)
@@ -238,7 +264,8 @@ class FluidSolver:
         """Remove the divergent part of the velocity field (exact solve)."""
         div = self.divergence()
         rhs = [-d for d in div]
-        rhs[self.pin] = 0.0
+        for c in self.pins:
+            rhs[c] = 0.0
         for c, s in enumerate(self.solid):
             if s:
                 rhs[c] = 0.0

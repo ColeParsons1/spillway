@@ -224,9 +224,11 @@ Per step (`FluidSolver.step`):
 5. projection again, so the stored field is always divergence free
 6. dye diffusion, advection, mass fix, decay
 
-One pressure cell is pinned to zero to remove the constant null space of the
-closed-box Laplacian. Its own equation holds automatically, because in a closed
-box the divergence summed over all cells is identically zero.
+One pressure cell per connected fluid region is pinned to zero to remove the
+constant null space of the closed-box Laplacian (an obstacle wall that splits the
+box, or a ring that seals a pocket, creates extra regions, each with its own null
+space). The pinned equations hold automatically, because in a sealed region the
+divergence summed over its cells is identically zero.
 
 ## Roadmap
 
