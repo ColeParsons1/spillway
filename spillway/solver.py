@@ -105,6 +105,14 @@ class FluidSolver:
                  diffuse_iters: int = 8, solid=None, conserve_dye: bool = True,
                  dye_advection: str = "flux", vorticity: float = 0.0,
                  heat_buoyancy: float = 0.0, cooling: float = 0.0):
+        if nx < 2 or ny < 2:
+            raise ValueError("grid must be at least 2x2 cells")
+        if not dt > 0.0:
+            raise ValueError("time step dt must be positive")
+        if viscosity < 0.0 or diffusion < 0.0:
+            raise ValueError("viscosity and diffusion must be >= 0")
+        if diffuse_iters < 1:
+            raise ValueError("diffuse_iters must be at least 1")
         self.nx, self.ny = nx, ny
         self.dt = dt
         self.viscosity = viscosity

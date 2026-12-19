@@ -38,6 +38,16 @@ class BandedCholeskyTest(unittest.TestCase):
             BandedCholesky(2, 1, [{0: 1.0}, {0: 2.0, 1: 1.0}])
 
 
+class ValidationTest(unittest.TestCase):
+    def test_rejects_nonsense_parameters(self):
+        for kw in ({"nx": 1}, {"ny": 0}, {"dt": 0.0}, {"dt": -0.1}, {"viscosity": -1.0},
+                   {"diffusion": -0.5}, {"diffuse_iters": 0}):
+            with self.assertRaises(ValueError, msg=str(kw)):
+                FluidSolver(**dict({"nx": 8, "ny": 8}, **kw))
+        with self.assertRaises(ValueError):
+            FluidSolver(8, 8, solid=[False] * 10)
+
+
 class ProjectionTest(unittest.TestCase):
     def test_divergence_below_tolerance_after_projection(self):
         sim = FluidSolver(32, 32)
