@@ -130,7 +130,8 @@ for (let i = 0; i < N; i++) solid[i] = solidRaw.charCodeAt(i);
 
 document.getElementById('sub').textContent =
   D.scene + ' \u2014 ' + D.description + ' \u00b7 ' + NX + '\u00d7' + NY +
-  ' grid \u00b7 ' + D.count + ' frames \u00b7 dt ' + D.dt + ' s';
+  ' grid \u00b7 ' + D.count + ' frames \u00b7 dt ' + D.dt + ' s' +
+  (D.advection ? ' \u00b7 ' + D.advection + ' dye transport' : '');
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 function ramp(stops) {

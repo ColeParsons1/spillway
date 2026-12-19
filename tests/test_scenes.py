@@ -17,12 +17,29 @@ class SceneTest(unittest.TestCase):
         scene = get_scene("calm", n=32)
         sim = scene.make_solver()
         sim.conserve_dye = False
+        sim.dye_advection = "semi-lagrangian"
         m0 = sim.dye_mass()
         self.assertGreater(m0, 10)
         for _ in range(30):
             sim.step()
         drift = abs(sim.dye_mass() - m0) / m0
         self.assertLess(drift, 0.15, "dye mass drifted by %.2f%%" % (100 * drift))
+
+    def test_default_transport_conserves_mass_without_the_fixer(self):
+        # the default flux-form scheme needs no global correction at all
+        for name in ("calm", "obstacles"):
+            scene = get_scene(name, n=32)
+            sim = scene.make_solver()
+            self.assertEqual(sim.dye_advection, "flux")
+            sim.conserve_dye = False
+            sim.dye_decay = 0.0
+            injected = sim.dye_mass()
+            for frame in range(30):
+                before = sim.dye_mass()
+                scene.sources(sim, frame)
+                injected += sim.dye_mass() - before
+                sim.step()
+            self.assertLess(abs(sim.dye_mass() - injected) / injected, 1e-12, name)
 
     def test_obstacle_scene_keeps_solids_still(self):
         scene = get_scene("obstacles", n=32)

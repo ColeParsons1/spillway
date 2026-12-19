@@ -20,7 +20,8 @@ Each step performs the classic stable-fluids sequence:
 3. project (make divergence free),
 4. advect velocity (semi-Lagrangian, RK2 backtrace, bilinear sampling),
 5. project again,
-6. diffuse and advect dye (with an optional global mass fixer).
+6. diffuse and advect dye (conservative flux form by default; the
+   semi-Lagrangian alternative has an optional global mass fixer).
 
 The pressure Poisson equation is solved *exactly* with a banded Cholesky
 factorisation that is computed once per obstacle layout. Because the MAC
@@ -101,7 +102,7 @@ class FluidSolver:
                  viscosity: float = 0.0, diffusion: float = 0.0,
                  buoyancy: float = 0.0, dye_decay: float = 0.0,
                  diffuse_iters: int = 8, solid=None, conserve_dye: bool = True,
-                 dye_advection: str = "semi-lagrangian", vorticity: float = 0.0):
+                 dye_advection: str = "flux", vorticity: float = 0.0):
         self.nx, self.ny = nx, ny
         self.dt = dt
         self.viscosity = viscosity

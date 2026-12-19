@@ -58,7 +58,8 @@ def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
         if progress:
             progress(frame + 1, frames, sim)
     meta = {"scene": scene.name, "description": scene.description,
-            "nx": sim.nx, "ny": sim.ny, "dt": sim.dt * substeps, "seed": seed}
+            "nx": sim.nx, "ny": sim.ny, "dt": sim.dt * substeps, "seed": seed,
+            "advection": sim.dye_advection}
     return meta, dye_frames, list(sim.solid), stats
 
 
@@ -93,8 +94,8 @@ def main(argv=None):
                      time.time() - t0))
             sys.stdout.flush()
 
-    print("spillway: scene=%s grid=%dx%d frames=%d seed=%d"
-          % (args.scene, args.size, args.size, args.frames, args.seed))
+    print("spillway: scene=%s grid=%dx%d frames=%d seed=%d advection=%s"
+          % (args.scene, args.size, args.size, args.frames, args.seed, args.advection or "flux"))
     meta, frames, solid, stats = simulate(args.scene, args.frames, args.size,
                                           args.seed, args.substeps, progress, args.advection,
                                           args.vorticity)

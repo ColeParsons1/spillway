@@ -46,11 +46,13 @@ physics holds after every step:
   maximum over a full 240-frame plume run — about ten orders of magnitude
   inside the asserted bar. Projection is idempotent, and stays this clean
   with obstacles (Neumann conditions) and at every step of a run.
-- **Semi-Lagrangian advection conserves dye mass approximately.** Raw
-  advection keeps mass within 15% under a strong swirl (test-verified);
-  the optional mass fixer holds it to 1e-9 in the tests and to **8.9e-16
-  relative drift measured over a 20-step 96x96 run**; the `calm` scene
-  conserves mass exactly over 60 steps.
+- **Dye mass is conserved by the transport itself.** The default dye
+  scheme is conservative flux-form advection (MUSCL, minmod limiter) through
+  the MAC faces, so mass is conserved to round-off with no global
+  correction: below 1e-12 relative in the tests (scenes with sources and
+  obstacles, mass fixer off) and about 1e-15 across 16-64 cell grids in the
+  convergence study. Raw semi-Lagrangian advection, still available, drifts
+  by up to 16% in a strong swirl and needs the global mass fixer.
 - **Obstacle boundaries respected.** Velocity inside and on obstacles is
   exactly zero and outer walls admit no normal flow (both tested).
 - **Determinism.** Identical seeds give identical fields and
@@ -76,7 +78,7 @@ mass-conservation cases, downstream transport, sinking drops, seed
 determinism and byte-identical HTML, and player encoding.
 
 **Scale (measured):** 64x64 grids at 240 frames — a full run records in
-**53 s** (the committed player is exactly this run, byte-identical);
+**50 s** (the committed player is exactly this run, byte-identical);
 96x96 grids run at **2.2 solver steps/s** (20 steps in 9.2 s with an
 obstacle cylinder, divergence still ~1e-14); the `calm` 32x32 scene runs
 60 steps in 2.2 s. Hundreds of frames per player at one byte per cell per
@@ -87,15 +89,17 @@ count; verified at 16-96 cells per side and the sample runs above.
 
 - **MAC-grid solver** (`spillway/solver.py`)
   - implicit diffusion of velocity (viscosity) and dye with Gauss-Seidel sweeps
-  - semi-Lagrangian advection with a midpoint (RK2) backtrace and bilinear sampling
+  - semi-Lagrangian velocity advection with a midpoint (RK2) backtrace and bilinear sampling
   - exact pressure projection via `BandedCholesky` (divergence ~1e-14)
   - solid obstacle cells: faces touching a solid are held at zero velocity,
     the pressure equation uses Neumann conditions there
   - buoyancy force proportional to dye density (positive = rising smoke,
     negative = sinking dense dye) and optional dye decay
-  - optional global dye-mass fixer (on by default) that undoes the slow,
-    systematic mass bleed of semi-Lagrangian advection in swirling flow
-  - conservative flux-form dye transport (`dye_advection="flux"`): MUSCL
+  - optional semi-Lagrangian dye transport (`dye_advection="semi-lagrangian"`)
+    with a global dye-mass fixer that undoes its slow, systematic mass bleed
+    in swirling flow
+  - conservative flux-form dye transport (`dye_advection="flux"`, the
+    default): MUSCL
     reconstruction with a minmod limiter through the open MAC faces,
     sub-cycled to a Courant limit of 0.5, which conserves mass to round-off
     with no fixer (measured 7e-16 relative drift over 60 `calm` steps at
@@ -132,14 +136,14 @@ Run a scene and write a player:
 
 ```
 $ python3 -m spillway.run --scene plume --frames 240 --out players/plume.html
-spillway: scene=plume grid=64x64 frames=240 seed=0
-  frame   40/240  t=  2.00s  dye=  867.07  max|div|=1.4e-14  (8.1s)
-  frame   80/240  t=  4.00s  dye= 1714.63  max|div|=3.5e-14  (14.8s)
-  frame  120/240  t=  6.00s  dye= 2543.02  max|div|=2.2e-14  (21.9s)
-  frame  160/240  t=  8.00s  dye= 3356.18  max|div|=6.8e-14  (30.6s)
-  frame  200/240  t= 10.00s  dye= 4153.19  max|div|=2.3e-14  (39.3s)
-  frame  240/240  t= 12.00s  dye= 4932.10  max|div|=3.2e-14  (47.7s)
-wrote players/plume.html (1308 KB) in 48.6s
+spillway: scene=plume grid=64x64 frames=240 seed=0 advection=flux
+  frame   40/240  t=  2.00s  dye=  867.07  max|div|=1.2e-14  (8.3s)
+  frame   80/240  t=  4.00s  dye= 1714.63  max|div|=1.6e-14  (16.0s)
+  frame  120/240  t=  6.00s  dye= 2543.02  max|div|=4.1e-14  (24.0s)
+  frame  160/240  t=  8.00s  dye= 3356.18  max|div|=2.4e-14  (33.1s)
+  frame  200/240  t= 10.00s  dye= 4153.19  max|div|=2.1e-14  (41.0s)
+  frame  240/240  t= 12.00s  dye= 4932.10  max|div|=3.4e-14  (49.7s)
+wrote players/plume.html (1308 KB) in 50.4s
 ```
 
 `python3 -m spillway ...` takes the same arguments. Other examples:
@@ -147,16 +151,17 @@ wrote players/plume.html (1308 KB) in 48.6s
 ```
 $ python3 -m spillway --scene obstacles --frames 240 --out players/obstacles.html
 $ python3 -m spillway --scene drops --frames 120 --size 48 --out out/drops.html
-wrote out/drops.html (378 KB) in 14.0s
+wrote out/drops.html (378 KB) in 12.5s
 $ python3 -m spillway --scene calm --frames 60 --size 32 --out out/calm.html
+spillway: scene=calm grid=32x32 frames=60 seed=0 advection=flux
   frame   40/60  t=  2.00s  dye=   76.00  max|div|=9.0e-16  (1.5s)
-  frame   60/60  t=  3.00s  dye=   76.00  max|div|=8.0e-16  (2.2s)
-wrote out/calm.html (93 KB) in 2.3s
+  frame   60/60  t=  3.00s  dye=   76.00  max|div|=8.0e-16  (2.1s)
+wrote out/calm.html (94 KB) in 2.3s
 ```
 
 The `calm` run shows dye mass held at exactly its starting value while the
-divergence stays at round-off. A 64x64, 240-frame run takes about 50-55
-seconds (53 s measured 2026-12-18);
+divergence stays at round-off. A 64x64, 240-frame run takes about 50
+seconds (50.4 s measured 2026-12-19);
 each frame costs about 1.3 KB in the player, so 240 frames come to about 1.3 MB.
 
 Options:
@@ -169,7 +174,7 @@ Options:
 | `--seed` | 0 | seed for nozzle jitter and drop schedule |
 | `--substeps` | 1 | solver steps per recorded frame (at least 1) |
 | `--vorticity` | 0 | vorticity confinement strength (0.3-1 keeps small eddies alive) |
-| `--advection` | scene's | dye transport: `flux` (conservative) or `semi-lagrangian` |
+| `--advection` | `flux` | dye transport: `flux` (conservative) or `semi-lagrangian` |
 | `--out` | `player.html` | output file (directories are created) |
 
 ### Grid-convergence study
@@ -197,8 +202,7 @@ spillway study: scene=plume time=3.00s advection=flux (decay and mass fixer off)
 ```
 
 Divergence is at round-off at every size. Raw semi-Lagrangian transport gains
-53% mass on the coarse 16x16 grid (clamped backtraces re-sample the nozzle) and
-drifts by up to 2% at finer sizes; the flux scheme holds mass to round-off at
+53% mass on the coarse 16x16 grid and drifts by up to 2% at finer sizes; the flux scheme holds mass to round-off at
 every size. The rise fraction converges as the grid refines.
 
 ### Library use
@@ -247,8 +251,11 @@ What is checked:
 - divergence after projection is below 1e-4 for random fields, with and without
   obstacles, and at every step of a plume run; projection is idempotent
 - velocity inside obstacles and normal flow through outer walls stay at zero
-- dye mass: raw advection is roughly conserved (within 15% under a strong swirl),
-  the mass fixer keeps it to 1e-9, and diffusion alone conserves it
+- dye mass: the default flux-form transport conserves it to 1e-12 with the fixer
+  off (scenes with sources and obstacles), never goes negative or overshoots, and
+  keeps dye out of obstacles; raw semi-Lagrangian advection is roughly conserved
+  (within 15% under a strong swirl), the mass fixer keeps it to 1e-9, and
+  diffusion alone conserves it
 - dye is carried downstream, dense drops sink
 - identical seeds give identical fields and byte-identical HTML; different seeds differ
 - the player embeds every frame, the obstacle mask and the stats
@@ -263,7 +270,8 @@ Per step (`FluidSolver.step`):
    Cholesky factor, subtract the pressure gradient from open faces
 4. semi-Lagrangian advection of u and v
 5. projection again, so the stored field is always divergence free
-6. dye diffusion, advection, mass fix, decay
+6. dye diffusion, conservative flux-form advection (or semi-Lagrangian
+   advection plus the global mass fix), decay
 
 One pressure cell per connected fluid region is pinned to zero to remove the
 constant null space of the closed-box Laplacian (an obstacle wall that splits the
@@ -275,9 +283,9 @@ divergence summed over its cells is identically zero.
 
 Most future milestones defend or sharpen the numerical correctness:
 
-- **MacCormack / BFECC advection** for sharper dye, landed with the
-  existing mass-conservation tests tightened rather than relaxed (the
-  fixer's 1e-9 bar must survive the new scheme).
+- **MacCormack / BFECC velocity advection** for sharper eddies, with the
+  divergence and obstacle tests unchanged, and a higher-order limiter for
+  the flux-form dye that keeps its round-off mass bar.
 - **Open (outflow) boundaries** and inflow jets, with the pressure
   null-space handling re-proven (the closed-box pin no longer applies
   verbatim).
