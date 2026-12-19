@@ -66,17 +66,22 @@ physics holds after every step:
 ```
 $ python3 -m unittest discover -s tests
 ...
-Ran 22 tests in 9.528s
+Ran 67 tests in 33.729s
 
 OK
 ```
 
-22 tests, all passing (measured 2026-12-18): the Cholesky solver against a
-known system (and rejection of indefinite matrices), divergence below
+67 tests, all passing (measured 2026-12-19): the Cholesky solver against a
+known system, against dense solves of random SPD band matrices, and
+rejecting indefinite matrices; split boxes and sealed pockets (one pressure
+pin per fluid region); divergence below
 tolerance for random fields / with obstacles / during a plume run,
 projection idempotence, obstacle and wall boundary conditions, the three
 mass-conservation cases, downstream transport, sinking drops, seed
-determinism and byte-identical HTML, and player encoding.
+determinism and byte-identical HTML, and player encoding; plus the flux
+dye scheme's round-off mass bar, positivity and boundedness, the second dye
+channel, heat and cooling, vorticity confinement, state save/restore, the
+convergence study, ASCII obstacle maps, stats export and CLI validation.
 
 **Scale (measured):** 64x64 grids at 240 frames — a full run records in
 **50 s** (the committed player is exactly this run, byte-identical);
@@ -135,8 +140,9 @@ count; verified at 16-96 cells per side and the sample runs above.
   frame, delta-encoded and zlib-compressed (about 4.5x smaller), ember / ice / mono colour maps with a legend, obstacle shading,
   dye-mass and kinetic-energy chart with a playhead; two-dye runs are drawn
   as additive orange and cyan, so interleaved dye mixes toward white
-- **Tests**: 22 `unittest` cases covering the Cholesky solver, projection,
-  obstacles, walls, conservation, buoyancy, determinism and the HTML output
+- **Tests**: 67 `unittest` cases covering the Cholesky solver, projection,
+  obstacles, walls, conservation, buoyancy, heat, both dye channels,
+  determinism, state save/restore and the HTML output
 
 ## Requirements
 
@@ -319,7 +325,7 @@ so double-clicking the file also works. Keyboard: space toggles play/pause.
 ```
 $ python3 -m unittest discover -s tests -v
 ...
-Ran 22 tests in 9.528s
+Ran 67 tests in 33.729s
 
 OK
 ```
