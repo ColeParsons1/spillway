@@ -103,7 +103,8 @@ class FluidSolver:
                  viscosity: float = 0.0, diffusion: float = 0.0,
                  buoyancy: float = 0.0, dye_decay: float = 0.0,
                  diffuse_iters: int = 8, solid=None, conserve_dye: bool = True,
-                 dye_advection: str = "flux", vorticity: float = 0.0):
+                 dye_advection: str = "flux", vorticity: float = 0.0,
+                 heat_buoyancy: float = 0.0, cooling: float = 0.0):
         self.nx, self.ny = nx, ny
         self.dt = dt
         self.viscosity = viscosity
@@ -118,6 +119,10 @@ class FluidSolver:
         if vorticity < 0.0:
             raise ValueError("vorticity confinement strength must be >= 0")
         self.vorticity = vorticity
+        if cooling < 0.0:
+            raise ValueError("cooling rate must be >= 0")
+        self.heat_buoyancy = heat_buoyancy
+        self.cooling = cooling
         self.last_dye_substeps = 1
         self.time = 0.0
         self.steps = 0
@@ -127,6 +132,8 @@ class FluidSolver:
         self.dye = [0.0] * n
         self.dye2 = [0.0] * n      # second dye colour (passive, also buoyant)
         self._dye2_used = False
+        self.temperature = [0.0] * n   # excess temperature, drives heat_buoyancy
+        self._heat_used = False
         self.solid = [False] * n if solid is None else [bool(s) for s in solid]
         if len(self.solid) != n:
             raise ValueError("solid mask has wrong size")
@@ -266,6 +273,7 @@ class FluidSolver:
         self.v = [x if k in vo else 0.0 for k, x in enumerate(self.v)]
         self.dye = [0.0 if s else d for s, d in zip(self.solid, self.dye)]
         self.dye2 = [0.0 if s else d for s, d in zip(self.solid, self.dye2)]
+        self.temperature = [0.0 if s else d for s, d in zip(self.solid, self.temperature)]
 
     # ------------------------------------------------------------ diagnostics
     def divergence(self):
@@ -295,7 +303,8 @@ class FluidSolver:
 
     # ------------------------------------------------------------ state I/O
     _PARAMS = ("nx", "ny", "dt", "viscosity", "diffusion", "buoyancy", "dye_decay",
-               "diffuse_iters", "conserve_dye", "dye_advection", "vorticity")
+               "diffuse_iters", "conserve_dye", "dye_advection", "vorticity",
+               "heat_buoyancy", "cooling")
 
     def state(self):
         """Everything needed to continue this simulation exactly, as plain
@@ -303,7 +312,8 @@ class FluidSolver:
         d = dict((k, getattr(self, k)) for k in self._PARAMS)
         d.update({"format": "spillway-state-1", "time": self.time, "steps": self.steps,
                   "solid": [1 if s else 0 for s in self.solid], "u": self.u, "v": self.v,
-                  "dye": self.dye, "dye2": self.dye2 if self._dye2_used else None})
+                  "dye": self.dye, "dye2": self.dye2 if self._dye2_used else None,
+                  "temperature": self.temperature if self._heat_used else None})
         return d
 
     @classmethod
@@ -311,7 +321,7 @@ class FluidSolver:
         """Rebuild a solver from :meth:`state` output."""
         if d.get("format") != "spillway-state-1":
             raise ValueError("not a spillway state (format %r)" % d.get("format"))
-        kw = dict((k, d[k]) for k in cls._PARAMS)
+        kw = dict((k, d[k]) for k in cls._PARAMS if k in d)
         sim = cls(solid=d["solid"], **kw)
         n = sim.nx * sim.ny
         if (len(d["u"]), len(d["v"]), len(d["dye"])) != (len(sim.u), len(sim.v), n):
@@ -320,6 +330,9 @@ class FluidSolver:
         if d.get("dye2") is not None:
             sim.dye2 = list(d["dye2"])
             sim._dye2_used = True
+        if d.get("temperature") is not None:
+            sim.temperature = list(d["temperature"])
+            sim._heat_used = True
         sim.time, sim.steps = d["time"], d["steps"]
         return sim
 
@@ -376,6 +389,8 @@ class FluidSolver:
         self._diffuse(self.dye, self.fluid_cells, self.cell_nb, a)
         if self._dye2_used:
             self._diffuse(self.dye2, self.fluid_cells, self.cell_nb, a)
+        if self._heat_used:
+            self._diffuse(self.temperature, self.fluid_cells, self.cell_nb, a)
 
     @staticmethod
     def _sample(q, w, hgt, ox, oy, x, y):
@@ -442,6 +457,10 @@ class FluidSolver:
             self.dye = [x * k for x in self.dye]
             if self._dye2_used:
                 self.dye2 = [x * k for x in self.dye2]
+        if self._heat_used and self.cooling > 0.0:
+            # Newtonian cooling toward the ambient (zero excess temperature)
+            k = math.exp(-self.cooling * self.dt)
+            self.temperature = [x * k for x in self.temperature]
 
     def advect_dye_flux(self, max_courant=0.5):
         """Conservative finite-volume dye transport (MUSCL, minmod limiter).
@@ -466,6 +485,8 @@ class FluidSolver:
         self.dye = self._flux_transport(self.dye, sub, dt / sub)
         if self._dye2_used:
             self.dye2 = self._flux_transport(self.dye2, sub, dt / sub)
+        if self._heat_used:
+            self.temperature = self._flux_transport(self.temperature, sub, dt / sub)
 
     def _flux_transport(self, q, sub, h):
         u, v = self.u, self.v
@@ -499,6 +520,8 @@ class FluidSolver:
         self.dye = self._sl_transport(self.dye)
         if self._dye2_used:
             self.dye2 = self._sl_transport(self.dye2)
+        if self._heat_used:
+            self.temperature = self._sl_transport(self.temperature)
 
     def _sl_transport(self, q0):
         nx, ny = self.nx, self.ny
@@ -577,14 +600,19 @@ class FluidSolver:
             v[f] += dt * 0.5 * (fy[f - nx] + fy[f])
 
     def apply_buoyancy(self):
-        if self.buoyancy == 0.0:
-            return
-        k = self.buoyancy * self.dt * 0.5
-        nx, dye, v = self.nx, self.dye, self.v
-        if self._dye2_used:
-            dye = [a + b for a, b in zip(dye, self.dye2)]
-        for f in self.v_open:
-            v[f] += k * (dye[f] + dye[f - nx])
+        nx, v = self.nx, self.v
+        if self.buoyancy != 0.0:
+            k = self.buoyancy * self.dt * 0.5
+            dye = self.dye
+            if self._dye2_used:
+                dye = [a + b for a, b in zip(dye, self.dye2)]
+            for f in self.v_open:
+                v[f] += k * (dye[f] + dye[f - nx])
+        if self._heat_used and self.heat_buoyancy != 0.0:
+            k = self.heat_buoyancy * self.dt * 0.5
+            t = self.temperature
+            for f in self.v_open:
+                v[f] += k * (t[f] + t[f - nx])
 
     # ------------------------------------------------------------ sources
     def add_dye(self, ci, cj, radius, amount, channel=0):
@@ -602,6 +630,22 @@ class FluidSolver:
                 c = j * nx + i
                 if dx * dx + dy * dy <= r2 and not self.solid[c]:
                     field[c] += amount
+
+    def add_heat(self, ci, cj, radius, amount):
+        """Raise the excess temperature in a disc; hot fluid rises with
+        ``heat_buoyancy`` and cools at rate ``cooling`` (1/s)."""
+        self._heat_used = True
+        nx, ny, t = self.nx, self.ny, self.temperature
+        r2 = radius * radius
+        for j in range(max(0, int(cj - radius) - 1), min(ny, int(cj + radius) + 2)):
+            for i in range(max(0, int(ci - radius) - 1), min(nx, int(ci + radius) + 2)):
+                dx, dy = i + 0.5 - ci, j + 0.5 - cj
+                c = j * nx + i
+                if dx * dx + dy * dy <= r2 and not self.solid[c]:
+                    t[c] += amount
+
+    def heat_content(self):
+        return sum(self.temperature)
 
     def add_velocity(self, ci, cj, radius, vx, vy):
         """Set velocity in a disc (centre in grid units) to (vx, vy)."""

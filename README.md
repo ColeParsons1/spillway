@@ -109,6 +109,10 @@ count; verified at 16-96 cells per side and the sample runs above.
   - a second dye colour (`add_dye(..., channel=1)`, `dye2`): transported,
     diffused, decayed and (for the semi-Lagrangian scheme) mass-fixed
     separately, and buoyant like the first; it costs nothing until used
+  - a temperature field separate from the smoke (`add_heat`, `heat_buoyancy`,
+    `cooling`): heat is transported like dye, conserved by the flux scheme,
+    lifts the fluid, and relaxes toward ambient by Newtonian cooling, so
+    smoke can be passive while the heat that carries it fades
   - vorticity confinement (`vorticity=eps`, off by default): a force along
     N x omega that re-energises eddies smeared out by numerical dissipation;
     applied before projection, so divergence stays at round-off (in the
@@ -360,7 +364,6 @@ Most future milestones defend or sharpen the numerical correctness:
 - **Open (outflow) boundaries** and inflow jets, with the pressure
   null-space handling re-proven (the closed-box pin no longer applies
   verbatim).
-- Temperature as a separate field from smoke density
 - Interactive mode: paint obstacles in the browser and replay a fresh run
 
 ## License
