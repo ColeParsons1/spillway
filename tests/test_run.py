@@ -45,6 +45,26 @@ class ViewerTest(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_cli_rejects_bad_arguments(self):
+        import contextlib, io
+        for argv, msg in ((["--frames", "0"], "--frames"), (["--size", "4"], "--size"),
+                          (["--size", "999"], "--size"), (["--substeps", "0"], "--substeps")):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                main(argv + ["--out", os.devnull, "--quiet"])
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn(msg, err.getvalue())
+        with self.assertRaises(ValueError):
+            simulate("plume", frames=0, n=16)
+
+    def test_advection_override(self):
+        _, frames, _, stats = simulate("calm", frames=10, n=16, advection="flux")
+        m0 = sum(frames[0])
+        self.assertTrue(all(abs(s["mass"] - stats[0]["mass"]) < 1e-3 for s in stats))
+        self.assertGreater(m0, 0)
+        with self.assertRaises(ValueError):
+            simulate("calm", frames=2, n=16, advection="magic")
+
     def test_output_is_deterministic(self):
         a = build_html(*simulate("plume", frames=5, n=16, seed=3))
         b = build_html(*simulate("plume", frames=5, n=16, seed=3))

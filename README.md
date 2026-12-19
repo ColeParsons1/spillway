@@ -160,10 +160,11 @@ Options:
 | flag | default | meaning |
 |------|---------|---------|
 | `--scene` | `plume` | `plume`, `obstacles`, `drops` or `calm` |
-| `--frames` | 240 | number of recorded frames |
-| `--size` | 64 | grid cells per side (96 works too, about 2.5x slower) |
+| `--frames` | 240 | number of recorded frames (at least 1) |
+| `--size` | 64 | grid cells per side, 12-160 (96 works too, about 2.5x slower) |
 | `--seed` | 0 | seed for nozzle jitter and drop schedule |
-| `--substeps` | 1 | solver steps per recorded frame |
+| `--substeps` | 1 | solver steps per recorded frame (at least 1) |
+| `--advection` | scene's | dye transport: `flux` (conservative) or `semi-lagrangian` |
 | `--out` | `player.html` | output file (directories are created) |
 
 ### Library use

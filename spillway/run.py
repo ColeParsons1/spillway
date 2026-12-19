@@ -11,14 +11,36 @@ import sys
 import time
 
 from .scenes import SCENES, get_scene
+from .solver import DYE_ADVECTION
 from .viewer import write_player
 
 
+MIN_SIZE, MAX_SIZE = 12, 160
+
+
+def validate(frames, n, substeps):
+    if frames < 1:
+        raise ValueError("--frames must be at least 1")
+    if not MIN_SIZE <= n <= MAX_SIZE:
+        raise ValueError("--size must be between %d and %d cells" % (MIN_SIZE, MAX_SIZE))
+    if substeps < 1:
+        raise ValueError("--substeps must be at least 1")
+
+
 def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
-             progress=None):
-    """Run a scene; return (meta, dye_frames, solid_mask, stats)."""
+             progress=None, advection=None):
+    """Run a scene; return (meta, dye_frames, solid_mask, stats).
+
+    ``advection`` overrides the solver's dye transport scheme
+    (``"semi-lagrangian"`` or ``"flux"``).
+    """
+    validate(frames, n, substeps)
     scene = get_scene(scene_name, n=n, seed=seed)
     sim = scene.make_solver()
+    if advection is not None:
+        if advection not in DYE_ADVECTION:
+            raise ValueError("unknown advection %r (choose from %s)" % (advection, ", ".join(DYE_ADVECTION)))
+        sim.dye_advection = advection
     dye_frames, stats = [], []
     for frame in range(frames):
         for _ in range(substeps):
@@ -45,8 +67,14 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--substeps", type=int, default=1, help="solver steps per recorded frame")
     ap.add_argument("--out", default="player.html")
+    ap.add_argument("--advection", choices=DYE_ADVECTION, default=None,
+                    help="dye transport: flux (conservative) or semi-lagrangian")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+    try:
+        validate(args.frames, args.size, args.substeps)
+    except ValueError as exc:
+        ap.error(str(exc))
 
     t0 = time.time()
 
@@ -60,7 +88,7 @@ def main(argv=None):
     print("spillway: scene=%s grid=%dx%d frames=%d seed=%d"
           % (args.scene, args.size, args.size, args.frames, args.seed))
     meta, frames, solid, stats = simulate(args.scene, args.frames, args.size,
-                                          args.seed, args.substeps, progress)
+                                          args.seed, args.substeps, progress, args.advection)
     out_dir = os.path.dirname(args.out)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
