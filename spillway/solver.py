@@ -31,6 +31,7 @@ after projection is zero to round-off.
 
 from __future__ import annotations
 
+import json
 import math
 from operator import mul
 
@@ -291,6 +292,45 @@ class FluidSolver:
 
     def kinetic_energy(self):
         return 0.5 * (sum(x * x for x in self.u) + sum(x * x for x in self.v))
+
+    # ------------------------------------------------------------ state I/O
+    _PARAMS = ("nx", "ny", "dt", "viscosity", "diffusion", "buoyancy", "dye_decay",
+               "diffuse_iters", "conserve_dye", "dye_advection", "vorticity")
+
+    def state(self):
+        """Everything needed to continue this simulation exactly, as plain
+        JSON-ready data (floats survive a JSON round trip bit for bit)."""
+        d = dict((k, getattr(self, k)) for k in self._PARAMS)
+        d.update({"format": "spillway-state-1", "time": self.time, "steps": self.steps,
+                  "solid": [1 if s else 0 for s in self.solid], "u": self.u, "v": self.v,
+                  "dye": self.dye, "dye2": self.dye2 if self._dye2_used else None})
+        return d
+
+    @classmethod
+    def from_state(cls, d):
+        """Rebuild a solver from :meth:`state` output."""
+        if d.get("format") != "spillway-state-1":
+            raise ValueError("not a spillway state (format %r)" % d.get("format"))
+        kw = dict((k, d[k]) for k in cls._PARAMS)
+        sim = cls(solid=d["solid"], **kw)
+        n = sim.nx * sim.ny
+        if (len(d["u"]), len(d["v"]), len(d["dye"])) != (len(sim.u), len(sim.v), n):
+            raise ValueError("state arrays do not match a %dx%d grid" % (sim.nx, sim.ny))
+        sim.u, sim.v, sim.dye = list(d["u"]), list(d["v"]), list(d["dye"])
+        if d.get("dye2") is not None:
+            sim.dye2 = list(d["dye2"])
+            sim._dye2_used = True
+        sim.time, sim.steps = d["time"], d["steps"]
+        return sim
+
+    def save_state(self, path):
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(self.state(), fh, separators=(",", ":"))
+
+    @classmethod
+    def load_state(cls, path):
+        with open(path, encoding="utf-8") as fh:
+            return cls.from_state(json.load(fh))
 
     # ------------------------------------------------------------- operators
     def project(self):

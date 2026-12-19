@@ -184,6 +184,7 @@ Options:
 | `--substeps` | 1 | solver steps per recorded frame (at least 1) |
 | `--vorticity` | 0 | vorticity confinement strength (0.3-1 keeps small eddies alive) |
 | `--obstacles FILE` | off | ASCII obstacle map (`#` = solid, first line = top) stretched over the grid and added to the scene's obstacles |
+| `--save-state FILE` | off | write the final solver state as JSON for `FluidSolver.load_state` |
 | `--stats FILE` | off | also write per-frame stats (time, dye mass, kinetic energy, max divergence) as `.csv` or `.json` |
 | `--advection` | `flux` | dye transport: `flux` (conservative) or `semi-lagrangian` |
 | `--out` | `player.html` | output file (directories are created) |
@@ -273,6 +274,23 @@ print(sim.max_divergence(), sim.dye_mass())
 
 Pass `solid=[...]` (one bool per cell, row-major, y up) to add obstacles, or
 call `sim.set_solid(mask)` later (this refactors the pressure matrix).
+
+`sim.save_state(path)` / `FluidSolver.load_state(path)` (or `state()` /
+`from_state()` for in-memory dicts) store the grid, parameters, velocities, both
+dye fields, time and step count; a loaded solver continues bit for bit. The
+runner's `--save-state` writes the state at the end of a run:
+
+```
+$ python3 -m spillway --scene plume --frames 40 --size 32 --quiet --out out/p.html --save-state out/plume-state.json
+spillway: scene=plume grid=32x32 frames=40 seed=0 advection=flux
+wrote out/p.html (17 KB) in 1.5s
+wrote out/plume-state.json (solver state after 40 steps)
+$ python3 -c "from spillway import FluidSolver
+sim = FluidSolver.load_state('out/plume-state.json')
+for _ in range(20): sim.step()
+print(sim.steps, round(sim.time, 2), '%.1e' % sim.max_divergence(), round(sim.dye_mass(), 2))"
+60 3.0 1.1e-14 219.89
+```
 
 ## Viewing the output in a browser
 

@@ -30,7 +30,8 @@ def validate(frames, n, substeps):
 
 
 def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
-             progress=None, advection=None, vorticity=None, obstacle_map=None):
+             progress=None, advection=None, vorticity=None, obstacle_map=None,
+             state_path=None):
     """Run a scene; return (meta, dye_frames, solid_mask, stats).
 
     ``obstacle_map`` is ASCII art (``#`` = solid) added to the scene's own
@@ -69,6 +70,8 @@ def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
     meta = {"scene": scene.name, "description": scene.description,
             "nx": sim.nx, "ny": sim.ny, "dt": sim.dt * substeps, "seed": seed,
             "advection": sim.dye_advection}
+    if state_path:
+        sim.save_state(state_path)
     if scene.two_dyes:
         meta["frames2"] = dye2_frames
     return meta, dye_frames, list(sim.solid), stats
@@ -108,6 +111,8 @@ def main(argv=None):
                     help="vorticity confinement strength (0 = off; 0.3-1 keeps eddies alive)")
     ap.add_argument("--obstacles", metavar="FILE",
                     help="ASCII obstacle map ('#' = solid, first line = top) stretched over the grid")
+    ap.add_argument("--save-state", metavar="FILE",
+                    help="write the final solver state as JSON (FluidSolver.load_state continues it)")
     ap.add_argument("--stats", metavar="FILE",
                     help="also write per-frame stats (time, dye mass, energy, divergence) as .csv or .json")
     ap.add_argument("--quiet", action="store_true")
@@ -137,12 +142,14 @@ def main(argv=None):
           % (args.scene, args.size, args.size, args.frames, args.seed, args.advection or "flux"))
     meta, frames, solid, stats = simulate(args.scene, args.frames, args.size,
                                           args.seed, args.substeps, progress, args.advection,
-                                          args.vorticity, obstacle_map)
+                                          args.vorticity, obstacle_map, args.save_state)
     out_dir = os.path.dirname(args.out)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     size = write_player(args.out, meta, frames, solid, stats)
     print("wrote %s (%.0f KB) in %.1fs" % (args.out, size / 1024.0, time.time() - t0))
+    if args.save_state:
+        print("wrote %s (solver state after %d steps)" % (args.save_state, args.frames * args.substeps))
     if args.stats:
         stats_dir = os.path.dirname(args.stats)
         if stats_dir:
