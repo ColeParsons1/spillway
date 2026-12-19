@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from spillway.run import main, simulate
-from spillway.viewer import build_html, quantize_frames
+from spillway.viewer import build_html, pack_frames, quantize_frames, unpack_frames
 
 
 def extract_payload(html):
@@ -21,13 +21,25 @@ class ViewerTest(unittest.TestCase):
         self.assertEqual(list(data), [0, 128, 255, 255])
         self.assertEqual(scale, 1.0)
 
+    def test_frame_packing_round_trips_and_compresses(self):
+        n = 64
+        data = bytes((k * 7 + (k // n) * 3) & 255 for k in range(n * 30))
+        packed = pack_frames(data, n)
+        self.assertEqual(unpack_frames(packed, n), data)
+        still = bytes(range(n)) * 50          # 50 identical frames
+        self.assertLess(len(pack_frames(still, n)), len(still) // 20)
+        self.assertEqual(unpack_frames(pack_frames(b"", 0), 0), b"")
+
     def test_html_embeds_all_frames(self):
         meta, frames, solid, stats = simulate("obstacles", frames=6, n=16, seed=2)
         html = build_html(meta, frames, solid, stats)
         self.assertTrue(html.startswith("<!DOCTYPE html>"))
         d = extract_payload(html)
         self.assertEqual(d["count"], 6)
-        self.assertEqual(len(base64.b64decode(d["frames"])), 6 * 16 * 16)
+        self.assertEqual(d["encoding"], "zlib-delta")
+        decoded = unpack_frames(base64.b64decode(d["frames"]), 16 * 16)
+        self.assertEqual(decoded, quantize_frames(frames)[0])
+        self.assertEqual(len(decoded), 6 * 16 * 16)
         self.assertEqual(sum(base64.b64decode(d["solid"])), sum(solid))
         self.assertEqual(len(d["stats"]), 6)
         self.assertLess(max(s["div"] for s in d["stats"]), 1e-4)

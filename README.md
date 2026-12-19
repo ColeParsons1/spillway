@@ -23,7 +23,8 @@ factorisation takes about a second and every solve takes tens of milliseconds,
 which is faster than iterating Gauss-Seidel to the same accuracy in pure Python.
 
 A simulation run records every frame of the dye field, quantises it to one
-byte per cell, and embeds it (base64) in a single `player.html` with
+byte per cell, delta-encodes each frame against the previous one,
+zlib-compresses the lot and embeds it (base64) in a single `player.html` with
 play/pause, stepping, speed control, a frame scrubber, colour maps and live
 per-frame statistics.
 
@@ -81,7 +82,7 @@ determinism and byte-identical HTML, and player encoding.
 **50 s** (the committed player is exactly this run, byte-identical);
 96x96 grids run at **2.2 solver steps/s** (20 steps in 9.2 s with an
 obstacle cylinder, divergence still ~1e-14); the `calm` 32x32 scene runs
-60 steps in 2.2 s. Hundreds of frames per player at one byte per cell per
+60 steps in 2.2 s. Hundreds of frames per player at under one byte per cell per
 frame. The bar is divergence at round-off at every grid size and frame
 count; verified at 16-96 cells per side and the sample runs above.
 
@@ -119,7 +120,7 @@ count; verified at 16-96 cells per side and the sample runs above.
 - **Runner** (`spillway/run.py`): `--scene`, `--frames`, `--size`, `--seed`,
   `--substeps`, `--out`; prints progress, dye mass and max divergence
 - **Player** (`spillway/viewer.py`): single-file HTML, one byte per cell per
-  frame, ember / ice / mono colour maps with a legend, obstacle shading,
+  frame, delta-encoded and zlib-compressed (about 4.5x smaller), ember / ice / mono colour maps with a legend, obstacle shading,
   dye-mass and kinetic-energy chart with a playhead
 - **Tests**: 22 `unittest` cases covering the Cholesky solver, projection,
   obstacles, walls, conservation, buoyancy, determinism and the HTML output
@@ -138,12 +139,12 @@ Run a scene and write a player:
 $ python3 -m spillway.run --scene plume --frames 240 --out players/plume.html
 spillway: scene=plume grid=64x64 frames=240 seed=0 advection=flux
   frame   40/240  t=  2.00s  dye=  867.07  max|div|=1.2e-14  (8.3s)
-  frame   80/240  t=  4.00s  dye= 1714.63  max|div|=1.6e-14  (16.0s)
-  frame  120/240  t=  6.00s  dye= 2543.02  max|div|=4.1e-14  (24.0s)
-  frame  160/240  t=  8.00s  dye= 3356.18  max|div|=2.4e-14  (33.1s)
-  frame  200/240  t= 10.00s  dye= 4153.19  max|div|=2.1e-14  (41.0s)
-  frame  240/240  t= 12.00s  dye= 4932.10  max|div|=3.4e-14  (49.7s)
-wrote players/plume.html (1308 KB) in 50.4s
+  frame   80/240  t=  4.00s  dye= 1714.63  max|div|=1.6e-14  (17.1s)
+  frame  120/240  t=  6.00s  dye= 2543.02  max|div|=4.1e-14  (25.8s)
+  frame  160/240  t=  8.00s  dye= 3356.18  max|div|=2.4e-14  (34.5s)
+  frame  200/240  t= 10.00s  dye= 4153.19  max|div|=2.1e-14  (43.6s)
+  frame  240/240  t= 12.00s  dye= 4932.10  max|div|=3.4e-14  (52.1s)
+wrote players/plume.html (288 KB) in 53.5s
 ```
 
 `python3 -m spillway ...` takes the same arguments. Other examples:
@@ -151,18 +152,20 @@ wrote players/plume.html (1308 KB) in 50.4s
 ```
 $ python3 -m spillway --scene obstacles --frames 240 --out players/obstacles.html
 $ python3 -m spillway --scene drops --frames 120 --size 48 --out out/drops.html
-wrote out/drops.html (378 KB) in 12.5s
+wrote out/drops.html (32 KB) in 13.5s
 $ python3 -m spillway --scene calm --frames 60 --size 32 --out out/calm.html
 spillway: scene=calm grid=32x32 frames=60 seed=0 advection=flux
   frame   40/60  t=  2.00s  dye=   76.00  max|div|=9.0e-16  (1.5s)
-  frame   60/60  t=  3.00s  dye=   76.00  max|div|=8.0e-16  (2.1s)
-wrote out/calm.html (94 KB) in 2.3s
+  frame   60/60  t=  3.00s  dye=   76.00  max|div|=8.0e-16  (2.2s)
+wrote out/calm.html (20 KB) in 2.3s
 ```
 
 The `calm` run shows dye mass held at exactly its starting value while the
 divergence stays at round-off. A 64x64, 240-frame run takes about 50
 seconds (50.4 s measured 2026-12-19);
-each frame costs about 1.3 KB in the player, so 240 frames come to about 1.3 MB.
+frames are delta-encoded and deflated (the browser inflates them with its built-in
+`DecompressionStream`), so the 240-frame plume player is 288 KB instead of the
+1.3 MB a raw byte-per-cell encoding needs.
 
 Options:
 

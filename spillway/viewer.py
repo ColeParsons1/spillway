@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import zlib
 
 
 def quantize_frames(frames, scale=None):
@@ -19,13 +20,33 @@ def quantize_frames(frames, scale=None):
     return bytes(out), scale
 
 
+def pack_frames(data, n):
+    """Delta-encode quantised frames (each byte minus the same cell in the
+    previous frame, mod 256) and zlib-compress them.  Consecutive frames are
+    nearly identical, so this shrinks a 240-frame 64x64 run about fivefold."""
+    out = bytearray(data[:n])
+    for k in range(n, len(data)):
+        out.append((data[k] - data[k - n]) & 255)
+    return zlib.compress(bytes(out), 9)
+
+
+def unpack_frames(packed, n):
+    """Inverse of :func:`pack_frames`."""
+    d = bytearray(zlib.decompress(packed))
+    for k in range(n, len(d)):
+        d[k] = (d[k] + d[k - n]) & 255
+    return bytes(d)
+
+
 def build_html(meta, frames, solid, stats):
     data, scale = quantize_frames(frames)
+    n = len(frames[0]) if frames else 0
     payload = dict(meta)
     payload.update({
         "scale": scale,
         "count": len(frames),
-        "frames": base64.b64encode(data).decode("ascii"),
+        "encoding": "zlib-delta",
+        "frames": base64.b64encode(pack_frames(data, n)).decode("ascii"),
         "solid": base64.b64encode(bytes(1 if s else 0 for s in solid)).decode("ascii"),
         "stats": stats,
     })
@@ -121,9 +142,15 @@ HTML = r"""<!DOCTYPE html>
 <script>
 const D = /*__DATA__*/null;
 const NX = D.nx, NY = D.ny, N = NX * NY;
-const raw = atob(D.frames);
-const bytes = new Uint8Array(raw.length);
-for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+let bytes = null;   // filled by unpack(): zlib inflate, then undo the frame deltas
+async function unpack() {
+  const z = atob(D.frames), zb = new Uint8Array(z.length);
+  for (let i = 0; i < z.length; i++) zb[i] = z.charCodeAt(i);
+  const stream = new Blob([zb]).stream().pipeThrough(new DecompressionStream('deflate'));
+  const out = new Uint8Array(await new Response(stream).arrayBuffer());
+  for (let k = N; k < out.length; k++) out[k] = (out[k] + out[k - N]) & 255;
+  return out;
+}
 const solidRaw = atob(D.solid);
 const solid = new Uint8Array(N);
 for (let i = 0; i < N; i++) solid[i] = solidRaw.charCodeAt(i);
@@ -157,6 +184,7 @@ const off = document.createElement('canvas'); off.width = NX; off.height = NY;
 const octx = off.getContext('2d'); const img = octx.createImageData(NX, NY);
 
 function draw(f) {
+  if (!bytes) return;
   const base = f * N, px = img.data;
   for (let j = 0; j < NY; j++) {
     const row = (NY - 1 - j) * NX;           // flip: y points up in the solver
@@ -230,7 +258,8 @@ function tick(ts) {
   }
   last = ts; requestAnimationFrame(tick);
 }
-drawBar(); draw(0); setPlaying(true); requestAnimationFrame(tick);
+unpack().then(b => { bytes = b; drawBar(); draw(0); setPlaying(true); requestAnimationFrame(tick); })
+  .catch(e => { document.getElementById('sub').textContent = 'could not decode frames: ' + e; });
 </script>
 </body>
 </html>
