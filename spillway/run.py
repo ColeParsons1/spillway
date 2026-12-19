@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import json
 import os
 import sys
 import time
@@ -63,6 +65,24 @@ def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
     return meta, dye_frames, list(sim.solid), stats
 
 
+STAT_KEYS = ("frame", "t", "mass", "ke", "div")
+
+
+def write_stats(path, meta, stats):
+    """Write per-frame statistics as CSV (``.csv``) or JSON (anything else)."""
+    rows = [dict(frame=k + 1, **s) for k, s in enumerate(stats)]
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        if path.lower().endswith(".csv"):
+            w = csv.writer(fh)
+            w.writerow(STAT_KEYS)
+            for r in rows:
+                w.writerow([r[k] for k in STAT_KEYS])
+        else:
+            json.dump({"meta": meta, "frames": rows}, fh, indent=1)
+            fh.write("\n")
+    return len(rows)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="spillway",
                                  description="Stable-fluids 2-D solver with HTML playback")
@@ -76,6 +96,8 @@ def main(argv=None):
                     help="dye transport: flux (conservative) or semi-lagrangian")
     ap.add_argument("--vorticity", type=float, default=None,
                     help="vorticity confinement strength (0 = off; 0.3-1 keeps eddies alive)")
+    ap.add_argument("--stats", metavar="FILE",
+                    help="also write per-frame stats (time, dye mass, energy, divergence) as .csv or .json")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
     try:
@@ -104,6 +126,11 @@ def main(argv=None):
         os.makedirs(out_dir, exist_ok=True)
     size = write_player(args.out, meta, frames, solid, stats)
     print("wrote %s (%.0f KB) in %.1fs" % (args.out, size / 1024.0, time.time() - t0))
+    if args.stats:
+        stats_dir = os.path.dirname(args.stats)
+        if stats_dir:
+            os.makedirs(stats_dir, exist_ok=True)
+        print("wrote %s (%d frames of stats)" % (args.stats, write_stats(args.stats, meta, stats)))
     return 0
 
 

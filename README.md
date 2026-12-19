@@ -118,7 +118,7 @@ count; verified at 16-96 cells per side and the sample runs above.
   - `calm`: a closed box with a dye blob and a shear swirl and no sources
     (useful for conservation experiments)
 - **Runner** (`spillway/run.py`): `--scene`, `--frames`, `--size`, `--seed`,
-  `--substeps`, `--out`; prints progress, dye mass and max divergence
+  `--substeps`, `--out`, `--stats`; prints progress, dye mass and max divergence
 - **Player** (`spillway/viewer.py`): single-file HTML, one byte per cell per
   frame, delta-encoded and zlib-compressed (about 4.5x smaller), ember / ice / mono colour maps with a legend, obstacle shading,
   dye-mass and kinetic-energy chart with a playhead
@@ -177,8 +177,24 @@ Options:
 | `--seed` | 0 | seed for nozzle jitter and drop schedule |
 | `--substeps` | 1 | solver steps per recorded frame (at least 1) |
 | `--vorticity` | 0 | vorticity confinement strength (0.3-1 keeps small eddies alive) |
+| `--stats FILE` | off | also write per-frame stats (time, dye mass, kinetic energy, max divergence) as `.csv` or `.json` |
 | `--advection` | `flux` | dye transport: `flux` (conservative) or `semi-lagrangian` |
 | `--out` | `player.html` | output file (directories are created) |
+
+Per-frame statistics can be saved for plotting or regression checks:
+
+```
+$ python3 -m spillway --scene calm --frames 60 --size 32 --out out/calm.html --stats out/calm.csv --quiet
+spillway: scene=calm grid=32x32 frames=60 seed=0 advection=flux
+wrote out/calm.html (20 KB) in 2.4s
+wrote out/calm.csv (60 frames of stats)
+$ head -3 out/calm.csv
+frame,t,mass,ke,div
+1,0.05,76.0,868.717,2e-15
+2,0.1,76.0,841.788,3.3e-15
+```
+
+A `.json` path gets the same rows plus the run's metadata.
 
 ### Grid-convergence study
 

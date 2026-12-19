@@ -77,6 +77,27 @@ class ViewerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             simulate("calm", frames=2, n=16, advection="magic")
 
+    def test_stats_export_csv_and_json(self):
+        import csv
+        tmp = tempfile.mkdtemp()
+        try:
+            c, j = os.path.join(tmp, "s.csv"), os.path.join(tmp, "d", "s.json")
+            for path in (c, j):
+                self.assertEqual(main(["--scene", "calm", "--frames", "5", "--size", "16", "--out",
+                                       os.path.join(tmp, "p.html"), "--stats", path, "--quiet"]), 0)
+            with open(c, newline="") as fh:
+                rows = list(csv.reader(fh))
+            self.assertEqual(rows[0], ["frame", "t", "mass", "ke", "div"])
+            self.assertEqual(len(rows), 6)
+            self.assertEqual(rows[5][0], "5")
+            with open(j) as fh:
+                d = json.load(fh)
+            self.assertEqual(d["meta"]["scene"], "calm")
+            self.assertEqual([r["frame"] for r in d["frames"]], [1, 2, 3, 4, 5])
+            self.assertAlmostEqual(d["frames"][0]["mass"], float(rows[1][2]))
+        finally:
+            shutil.rmtree(tmp)
+
     def test_output_is_deterministic(self):
         a = build_html(*simulate("plume", frames=5, n=16, seed=3))
         b = build_html(*simulate("plume", frames=5, n=16, seed=3))
