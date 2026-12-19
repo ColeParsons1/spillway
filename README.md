@@ -243,23 +243,24 @@ A `.json` path gets the same rows plus the run's metadata.
 `spillway.study` runs one scene for the same simulated time at several grid
 sizes with dye decay and the mass fixer off, and reports the solver's own
 numbers: worst divergence, dye-mass drift against what the sources injected,
-and how high the dye centroid rose:
+and how high the dye centroid rose. It uses the default flux transport unless
+`--advection semi-lagrangian` is given, and `--vorticity` adds confinement:
 
 ```
+$ python3 -m spillway.study --sizes 16,32,48,64 --time 3 --advection semi-lagrangian
+spillway study: scene=plume time=3.00s advection=semi-lagrangian vorticity=0 (decay and mass fixer off)
+     n  steps     max|div|   mass drift    rise   seconds
+    16     60      8.9e-15    +5.32e-01   0.438       0.6
+    32     60      1.6e-14    -1.72e-02   0.318       3.0
+    48     60      2.9e-14    -7.32e-04   0.302       7.6
+    64     60      3.5e-14    +8.44e-03   0.283      14.5
 $ python3 -m spillway.study --sizes 16,32,48,64 --time 3
-spillway study: scene=plume time=3.00s advection=semi-lagrangian (decay and mass fixer off)
+spillway study: scene=plume time=3.00s advection=flux vorticity=0 (decay and mass fixer off)
      n  steps     max|div|   mass drift    rise   seconds
-    16     60      8.9e-15    +5.32e-01   0.438       0.5
-    32     60      1.6e-14    -1.72e-02   0.318       2.6
-    48     60      2.9e-14    -7.32e-04   0.302       6.1
-    64     60      3.5e-14    +8.44e-03   0.283      10.8
-$ python3 -m spillway.study --sizes 16,32,48,64 --time 3 --advection flux
-spillway study: scene=plume time=3.00s advection=flux (decay and mass fixer off)
-     n  steps     max|div|   mass drift    rise   seconds
-    16     60      6.7e-15    +1.03e-15   0.420       0.4
-    32     60      1.3e-14    +6.73e-16   0.353       2.0
-    48     60      3.9e-14    -1.47e-16   0.322       5.5
-    64     60      3.5e-14    +6.93e-16   0.293      12.1
+    16     60      6.7e-15    +1.03e-15   0.420       0.5
+    32     60      1.3e-14    +6.73e-16   0.353       2.8
+    48     60      3.9e-14    -1.47e-16   0.322       7.1
+    64     60      3.5e-14    +6.93e-16   0.293      13.3
 ```
 
 Divergence is at round-off at every size. Raw semi-Lagrangian transport gains

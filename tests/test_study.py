@@ -16,11 +16,16 @@ class StudyTest(unittest.TestCase):
             self.assertTrue(0.0 < r["rise"] < 1.0)
 
     def test_semi_lagrangian_drift_is_reported(self):
-        rows = convergence("calm", sizes=(16,), sim_time=1.5)
+        rows = convergence("calm", sizes=(16,), sim_time=1.5, advection="semi-lagrangian")
         self.assertGreater(abs(rows[0]["drift"]), 1e-3)
 
+    def test_defaults_to_flux_and_accepts_vorticity(self):
+        rows = convergence("calm", sizes=(16,), sim_time=0.5, vorticity=0.5)
+        self.assertLess(abs(rows[0]["drift"]), 1e-12)
+        self.assertLess(rows[0]["max_div"], 1e-10)
+
     def test_validation_and_cli(self):
-        for kw in ({"sim_time": 0.0}, {"sizes": (4,)}, {"advection": "x"}):
+        for kw in ({"sim_time": 0.0}, {"sizes": (4,)}, {"advection": "x"}, {"vorticity": -1.0}):
             with self.assertRaises(ValueError):
                 convergence("plume", **dict({"sizes": (12,), "sim_time": 0.1}, **kw))
         buf = io.StringIO()
