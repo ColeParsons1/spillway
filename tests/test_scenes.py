@@ -70,7 +70,23 @@ class SceneTest(unittest.TestCase):
         self.assertLess(centroid_y(), y0 - 1.0)
 
     def test_all_scenes_registered(self):
-        self.assertEqual(sorted(SCENES), ["calm", "drops", "obstacles", "plume"])
+        self.assertEqual(sorted(SCENES), ["calm", "drops", "mixing", "obstacles", "plume"])
+
+    def test_mixing_scene_winds_two_conserved_dyes_together(self):
+        import math
+        scene = get_scene("mixing", n=24)
+        sim = scene.make_solver()
+        m1, m2 = sim.dye_mass(), sim.dye2_mass()
+        overlap = lambda: (sum(a * b for a, b in zip(sim.dye, sim.dye2))
+                           / math.sqrt(sum(a * a for a in sim.dye) * sum(b * b for b in sim.dye2)))
+        self.assertEqual(overlap(), 0.0)
+        for frame in range(60):
+            scene.sources(sim, frame)
+            sim.step()
+            self.assertLess(sim.max_divergence(), 1e-10)
+        self.assertGreater(overlap(), 0.2)
+        self.assertLess(abs(sim.dye_mass() - m1) / m1, 1e-12)
+        self.assertLess(abs(sim.dye2_mass() - m2) / m2, 1e-12)
 
 
 class ObstacleMapTest(unittest.TestCase):

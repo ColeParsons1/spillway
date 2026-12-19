@@ -118,13 +118,16 @@ count; verified at 16-96 cells per side and the sample runs above.
   - `plume`: hot smoke rising from a wobbling floor nozzle
   - `obstacles`: a plume deflected by a cylinder and an inclined baffle
   - `drops`: dense dye drops sinking and splashing in still water
+  - `mixing`: two dye colours wound into a spiral by a wobbling central
+    stirrer; both stay conserved to round-off while they interleave
   - `calm`: a closed box with a dye blob and a shear swirl and no sources
     (useful for conservation experiments)
 - **Runner** (`spillway/run.py`): `--scene`, `--frames`, `--size`, `--seed`,
   `--substeps`, `--out`, `--stats`; prints progress, dye mass and max divergence
 - **Player** (`spillway/viewer.py`): single-file HTML, one byte per cell per
   frame, delta-encoded and zlib-compressed (about 4.5x smaller), ember / ice / mono colour maps with a legend, obstacle shading,
-  dye-mass and kinetic-energy chart with a playhead
+  dye-mass and kinetic-energy chart with a playhead; two-dye runs are drawn
+  as additive orange and cyan, so interleaved dye mixes toward white
 - **Tests**: 22 `unittest` cases covering the Cholesky solver, projection,
   obstacles, walls, conservation, buoyancy, determinism and the HTML output
 
@@ -141,13 +144,13 @@ Run a scene and write a player:
 ```
 $ python3 -m spillway.run --scene plume --frames 240 --out players/plume.html
 spillway: scene=plume grid=64x64 frames=240 seed=0 advection=flux
-  frame   40/240  t=  2.00s  dye=  867.07  max|div|=1.2e-14  (8.3s)
-  frame   80/240  t=  4.00s  dye= 1714.63  max|div|=1.6e-14  (17.1s)
-  frame  120/240  t=  6.00s  dye= 2543.02  max|div|=4.1e-14  (25.8s)
-  frame  160/240  t=  8.00s  dye= 3356.18  max|div|=2.4e-14  (34.5s)
-  frame  200/240  t= 10.00s  dye= 4153.19  max|div|=2.1e-14  (43.6s)
-  frame  240/240  t= 12.00s  dye= 4932.10  max|div|=3.4e-14  (52.1s)
-wrote players/plume.html (288 KB) in 53.5s
+  frame   40/240  t=  2.00s  dye=  867.07  max|div|=1.2e-14  (8.4s)
+  frame   80/240  t=  4.00s  dye= 1714.63  max|div|=1.6e-14  (16.5s)
+  frame  120/240  t=  6.00s  dye= 2543.02  max|div|=4.1e-14  (24.7s)
+  frame  160/240  t=  8.00s  dye= 3356.18  max|div|=2.4e-14  (32.9s)
+  frame  200/240  t= 10.00s  dye= 4153.19  max|div|=2.1e-14  (41.0s)
+  frame  240/240  t= 12.00s  dye= 4932.10  max|div|=3.4e-14  (49.3s)
+wrote players/plume.html (289 KB) in 50.5s
 ```
 
 `python3 -m spillway ...` takes the same arguments. Other examples:
@@ -174,7 +177,7 @@ Options:
 
 | flag | default | meaning |
 |------|---------|---------|
-| `--scene` | `plume` | `plume`, `obstacles`, `drops` or `calm` |
+| `--scene` | `plume` | `plume`, `obstacles`, `drops`, `mixing` or `calm` |
 | `--frames` | 240 | number of recorded frames (at least 1) |
 | `--size` | 64 | grid cells per side, 12-160 (96 works too, about 2.5x slower) |
 | `--seed` | 0 | seed for nozzle jitter and drop schedule |
@@ -184,6 +187,19 @@ Options:
 | `--stats FILE` | off | also write per-frame stats (time, dye mass, kinetic energy, max divergence) as `.csv` or `.json` |
 | `--advection` | `flux` | dye transport: `flux` (conservative) or `semi-lagrangian` |
 | `--out` | `player.html` | output file (directories are created) |
+
+The `mixing` scene records both dye colours, and its player blends them
+(the progress line shows the first colour's mass, held at its starting value):
+
+```
+$ python3 -m spillway --scene mixing --frames 160 --size 48 --out out/mixing.html
+spillway: scene=mixing grid=48x48 frames=160 seed=0 advection=flux
+  frame   40/160  t=  2.00s  dye=  140.00  max|div|=2.1e-14  (5.5s)
+  frame   80/160  t=  4.00s  dye=  140.00  max|div|=2.7e-14  (11.0s)
+  frame  120/160  t=  6.00s  dye=  140.00  max|div|=3.0e-14  (16.5s)
+  frame  160/160  t=  8.00s  dye=  140.00  max|div|=1.2e-13  (22.2s)
+wrote out/mixing.html (175 KB) in 23.1s
+```
 
 Any scene can be given extra obstacles drawn as ASCII art. `#`, `X` or `@` marks
 solid, the first line is the top of the box, and the art is stretched to the grid
@@ -327,7 +343,6 @@ Most future milestones defend or sharpen the numerical correctness:
   null-space handling re-proven (the closed-box pin no longer applies
   verbatim).
 - Temperature as a separate field from smoke density
-- Colour mixing of the two dye channels in the player
 - Interactive mode: paint obstacles in the browser and replay a fresh run
 
 ## License

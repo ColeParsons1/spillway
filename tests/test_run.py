@@ -98,6 +98,17 @@ class ViewerTest(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_two_dye_player_embeds_both_channels(self):
+        meta, frames, solid, stats = simulate("mixing", frames=4, n=16)
+        self.assertEqual(len(meta["frames2"]), 4)
+        d = extract_payload(build_html(meta, frames, solid, stats))
+        self.assertIn("scale2", d)
+        second = unpack_frames(base64.b64decode(d["frames2"]), 16 * 16)
+        self.assertEqual(second, quantize_frames(meta["frames2"])[0])
+        self.assertAlmostEqual(stats[0]["mass"], sum(frames[0]) + sum(meta["frames2"][0]), places=3)
+        single = extract_payload(build_html(*simulate("calm", frames=2, n=16)))
+        self.assertNotIn("frames2", single)
+
     def test_output_is_deterministic(self):
         a = build_html(*simulate("plume", frames=5, n=16, seed=3))
         b = build_html(*simulate("plume", frames=5, n=16, seed=3))

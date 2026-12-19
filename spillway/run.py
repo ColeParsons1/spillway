@@ -52,14 +52,16 @@ def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
         if vorticity < 0.0:
             raise ValueError("--vorticity must be >= 0")
         sim.vorticity = vorticity
-    dye_frames, stats = [], []
+    dye_frames, dye2_frames, stats = [], [], []
     for frame in range(frames):
         for _ in range(substeps):
             scene.sources(sim, frame)
             sim.step()
         dye_frames.append(list(sim.dye))
+        if scene.two_dyes:
+            dye2_frames.append(list(sim.dye2))
         stats.append({"t": round(sim.time, 4),
-                      "mass": round(sim.dye_mass(), 4),
+                      "mass": round(sim.dye_mass() + sim.dye2_mass(), 4),
                       "ke": round(sim.kinetic_energy(), 3),
                       "div": float("%.3g" % sim.max_divergence())})
         if progress:
@@ -67,6 +69,8 @@ def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
     meta = {"scene": scene.name, "description": scene.description,
             "nx": sim.nx, "ny": sim.ny, "dt": sim.dt * substeps, "seed": seed,
             "advection": sim.dye_advection}
+    if scene.two_dyes:
+        meta["frames2"] = dye2_frames
     return meta, dye_frames, list(sim.solid), stats
 
 
@@ -83,6 +87,7 @@ def write_stats(path, meta, stats):
             for r in rows:
                 w.writerow([r[k] for k in STAT_KEYS])
         else:
+            meta = dict((k, v) for k, v in meta.items() if k != "frames2")
             json.dump({"meta": meta, "frames": rows}, fh, indent=1)
             fh.write("\n")
     return len(rows)

@@ -42,6 +42,11 @@ def build_html(meta, frames, solid, stats):
     data, scale = quantize_frames(frames)
     n = len(frames[0]) if frames else 0
     payload = dict(meta)
+    frames2 = payload.pop("frames2", None)
+    if frames2:
+        data2, scale2 = quantize_frames(frames2)
+        payload["scale2"] = scale2
+        payload["frames2"] = base64.b64encode(pack_frames(data2, n)).decode("ascii")
     payload.update({
         "scale": scale,
         "count": len(frames),
@@ -126,6 +131,8 @@ HTML = r"""<!DOCTYPE html>
     <h3>Legend</h3>
     <canvas id="bar" width="256" height="14"></canvas>
     <div class="legend"><span>0</span><span>dye density</span><span id="smax"></span></div>
+    <div id="two" style="display:none;margin-top:6px"><span class="sw" style="background:#ff8c1e"></span><span class="k">dye 1</span>
+      <span class="sw" style="background:#28c8ff;margin-left:10px"></span><span class="k">dye 2 (overlap mixes)</span></div>
     <div style="margin-top:6px"><span class="sw"></span><span class="k">solid obstacle</span></div>
     <h3>Frame stats</h3>
     <table>
@@ -142,9 +149,9 @@ HTML = r"""<!DOCTYPE html>
 <script>
 const D = /*__DATA__*/null;
 const NX = D.nx, NY = D.ny, N = NX * NY;
-let bytes = null;   // filled by unpack(): zlib inflate, then undo the frame deltas
-async function unpack() {
-  const z = atob(D.frames), zb = new Uint8Array(z.length);
+let bytes = null, bytes2 = null;   // filled by unpack(): zlib inflate, then undo the frame deltas
+async function unpack(b64) {
+  const z = atob(b64), zb = new Uint8Array(z.length);
   for (let i = 0; i < z.length; i++) zb[i] = z.charCodeAt(i);
   const stream = new Blob([zb]).stream().pipeThrough(new DecompressionStream('deflate'));
   const out = new Uint8Array(await new Response(stream).arrayBuffer());
@@ -191,7 +198,12 @@ function draw(f) {
     for (let i = 0; i < NX; i++) {
       const c = j * NX + i, o = (row + i) * 4;
       if (solid[c]) { px[o] = 92; px[o+1] = 100; px[o+2] = 115; }
-      else {
+      else if (bytes2) {
+        // two dyes: additive orange + cyan, so overlap mixes toward white
+        const a = Math.sqrt(bytes[base + c] / 255), b = Math.sqrt(bytes2[base + c] / 255);
+        px[o] = Math.min(255, 255 * a + 40 * b); px[o+1] = Math.min(255, 140 * a + 200 * b);
+        px[o+2] = Math.min(255, 30 * a + 255 * b);
+      } else {
         const g = Math.round(255 * Math.sqrt(bytes[base + c] / 255));  // gamma for faint wisps
         px[o] = lut[g*3]; px[o+1] = lut[g*3+1]; px[o+2] = lut[g*3+2];
       }
@@ -258,7 +270,13 @@ function tick(ts) {
   }
   last = ts; requestAnimationFrame(tick);
 }
-unpack().then(b => { bytes = b; drawBar(); draw(0); setPlaying(true); requestAnimationFrame(tick); })
+Promise.all([unpack(D.frames), D.frames2 ? unpack(D.frames2) : null]).then(([b, b2]) => {
+  bytes = b; bytes2 = b2;
+  if (bytes2) {
+    document.getElementById('cmap').disabled = true;
+    document.getElementById('two').style.display = '';
+  }
+  drawBar(); draw(0); setPlaying(true); requestAnimationFrame(tick); })
   .catch(e => { document.getElementById('sub').textContent = 'could not decode frames: ' + e; });
 </script>
 </body>

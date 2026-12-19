@@ -31,6 +31,7 @@ class Scene:
     diffusion = 0.0
     buoyancy = 0.0
     dye_decay = 0.0
+    two_dyes = False
 
     def sources(self, sim: FluidSolver, frame: int):
         pass
@@ -125,6 +126,43 @@ class DyeDrops(Scene):
             sim.add_dye(fx * n, fy * n, r * n / 64.0, 1.0)
 
 
+class Mixing(Scene):
+    """Two dye colours wound together by a rotating stirrer."""
+    name = "mixing"
+    description = "Two dye colours wound into a spiral by a central stirrer"
+    diffusion = 0.0005
+    two_dyes = True
+    omega = 2.2          # stirrer angular speed (rad/s)
+
+    def make_solver(self):
+        sim = super().make_solver()
+        n = self.n
+        sim.add_dye(n * 0.3, n * 0.5, n * 0.14, 1.0, channel=0)
+        sim.add_dye(n * 0.7, n * 0.5, n * 0.14, 1.0, channel=1)
+        return sim
+
+    def sources(self, sim, frame):
+        # spin a disc of fluid like a paddle; a slow wobble of its centre
+        # breaks the symmetry so the spiral arms fold into each other
+        n = self.n
+        cx = n * 0.5 + n * 0.04 * math.sin(frame * 0.07)
+        cy = n * 0.5 + n * 0.04 * math.cos(frame * 0.05) + self.rng.uniform(-0.01, 0.01) * n
+        r2 = (n * 0.22) ** 2
+        w = self.omega
+        nx, nu = sim.nx, sim.nx + 1
+        uo, vo = set(sim.u_open), set(sim.v_open)
+        for f in uo:
+            j, i = divmod(f, nu)
+            dx, dy = i - cx, j + 0.5 - cy
+            if dx * dx + dy * dy <= r2:
+                sim.u[f] = -w * dy
+        for f in vo:
+            j, i = divmod(f, nx)
+            dx, dy = i + 0.5 - cx, j - cy
+            if dx * dx + dy * dy <= r2:
+                sim.v[f] = w * dx
+
+
 class Calm(Scene):
     """No sources at all: a closed box for conservation experiments."""
     name = "calm"
@@ -170,7 +208,7 @@ def parse_obstacle_map(text, n):
     return mask
 
 
-SCENES = {cls.name: cls for cls in (Plume, Obstacles, DyeDrops, Calm)}
+SCENES = {cls.name: cls for cls in (Plume, Obstacles, DyeDrops, Mixing, Calm)}
 
 
 def get_scene(name: str, n: int = 64, seed: int = 0) -> Scene:
