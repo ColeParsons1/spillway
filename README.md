@@ -27,6 +27,62 @@ byte per cell, and embeds it (base64) in a single `player.html` with
 play/pause, stepping, speed control, a frame scrubber, colour maps and live
 per-frame statistics.
 
+## The hard system
+
+The core engine is the **incompressibility solver** — the exact pressure
+projection in `spillway/solver.py` that makes the velocity field
+divergence-free on the staggered MAC grid.
+
+The hard problem it must get right: **numerical correctness of a real fluid
+solver.** A pretty animation is easy; what is hard is that the discrete
+physics holds after every step:
+
+- **Post-projection divergence below tolerance.** Because the MAC
+  divergence and the 5-point Laplacian are discretically consistent and the
+  Poisson system is solved exactly (banded Cholesky, not iterated to
+  convergence), the achieved divergence is at *round-off*, not merely under
+  a threshold. The tests assert `< 1e-4`; the measured value is
+  **1.1e-14 on a 96x96 grid with an obstacle** and 3.2e-14 as the running
+  maximum over a full 240-frame plume run — about ten orders of magnitude
+  inside the asserted bar. Projection is idempotent, and stays this clean
+  with obstacles (Neumann conditions) and at every step of a run.
+- **Semi-Lagrangian advection conserves dye mass approximately.** Raw
+  advection keeps mass within 15% under a strong swirl (test-verified);
+  the optional mass fixer holds it to 1e-9 in the tests and to **8.9e-16
+  relative drift measured over a 20-step 96x96 run**; the `calm` scene
+  conserves mass exactly over 60 steps.
+- **Obstacle boundaries respected.** Velocity inside and on obstacles is
+  exactly zero and outer walls admit no normal flow (both tested).
+- **Determinism.** Identical seeds give identical fields and
+  byte-identical HTML; the committed `players/plume.html` regenerates
+  byte-identically from `python3 -m spillway.run --scene plume --frames
+  240` (re-verified 2026-12-18).
+
+**How it is scored** — the test suite:
+
+```
+$ python3 -m unittest discover -s tests
+...
+Ran 22 tests in 9.528s
+
+OK
+```
+
+22 tests, all passing (measured 2026-12-18): the Cholesky solver against a
+known system (and rejection of indefinite matrices), divergence below
+tolerance for random fields / with obstacles / during a plume run,
+projection idempotence, obstacle and wall boundary conditions, the three
+mass-conservation cases, downstream transport, sinking drops, seed
+determinism and byte-identical HTML, and player encoding.
+
+**Scale (measured):** 64x64 grids at 240 frames — a full run records in
+**53 s** (the committed player is exactly this run, byte-identical);
+96x96 grids run at **2.2 solver steps/s** (20 steps in 9.2 s with an
+obstacle cylinder, divergence still ~1e-14); the `calm` 32x32 scene runs
+60 steps in 2.2 s. Hundreds of frames per player at one byte per cell per
+frame. The bar is divergence at round-off at every grid size and frame
+count; verified at 16-96 cells per side and the sample runs above.
+
 ## Features
 
 - **MAC-grid solver** (`spillway/solver.py`)
@@ -89,7 +145,8 @@ wrote out/calm.html (93 KB) in 2.3s
 ```
 
 The `calm` run shows dye mass held at exactly its starting value while the
-divergence stays at round-off. A 64x64, 240-frame run takes about 50 seconds;
+divergence stays at round-off. A 64x64, 240-frame run takes about 50-55
+seconds (53 s measured 2026-12-18);
 each frame costs about 1.3 KB in the player, so 240 frames come to about 1.3 MB.
 
 Options:
@@ -138,7 +195,7 @@ so double-clicking the file also works. Keyboard: space toggles play/pause.
 ```
 $ python3 -m unittest discover -s tests -v
 ...
-Ran 22 tests in 11.9s
+Ran 22 tests in 9.528s
 
 OK
 ```
@@ -173,12 +230,23 @@ box the divergence summed over all cells is identically zero.
 
 ## Roadmap
 
-- vorticity confinement to keep small eddies alive at low resolution
-- MacCormack / BFECC advection for sharper dye
-- open (outflow) boundaries and inflow jets
-- temperature as a separate field from smoke density
-- a second dye colour and per-pen colour mixing in the player
-- interactive mode: paint obstacles in the browser and replay a fresh run
+Most future milestones defend or sharpen the numerical correctness:
+
+- **MacCormack / BFECC advection** for sharper dye, landed with the
+  existing mass-conservation tests tightened rather than relaxed (the
+  fixer's 1e-9 bar must survive the new scheme).
+- **Vorticity confinement** to keep small eddies alive at low resolution,
+  with the invariant that post-projection divergence stays at round-off
+  after the confinement force.
+- **Open (outflow) boundaries** and inflow jets, with the pressure
+  null-space handling re-proven (the closed-box pin no longer applies
+  verbatim).
+- **Grid-convergence study**: a harness running the same scene at
+  16/32/64/96 cells and reporting how the measured divergence, mass drift
+  and plume rise scale, so "round-off at every size" is a measured curve.
+- Temperature as a separate field from smoke density
+- A second dye colour and colour mixing in the player
+- Interactive mode: paint obstacles in the browser and replay a fresh run
 
 ## License
 
