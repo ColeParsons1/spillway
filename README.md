@@ -124,6 +124,9 @@ count; verified at 16-96 cells per side and the sample runs above.
   - `drops`: dense dye drops sinking and splashing in still water
   - `mixing`: two dye colours wound into a spiral by a wobbling central
     stirrer; both stay conserved to round-off while they interleave
+  - `smoke`: passive smoke lifted only by the heat injected with it, which
+    cools at 1.5/s; the heat content settles where cooling balances the
+    source while the smoke keeps accumulating
   - `calm`: a closed box with a dye blob and a shear swirl and no sources
     (useful for conservation experiments)
 - **Runner** (`spillway/run.py`): `--scene`, `--frames`, `--size`, `--seed`,
@@ -181,7 +184,7 @@ Options:
 
 | flag | default | meaning |
 |------|---------|---------|
-| `--scene` | `plume` | `plume`, `obstacles`, `drops`, `mixing` or `calm` |
+| `--scene` | `plume` | `plume`, `obstacles`, `drops`, `mixing`, `smoke` or `calm` |
 | `--frames` | 240 | number of recorded frames (at least 1) |
 | `--size` | 64 | grid cells per side, 12-160 (96 works too, about 2.5x slower) |
 | `--seed` | 0 | seed for nozzle jitter and drop schedule |

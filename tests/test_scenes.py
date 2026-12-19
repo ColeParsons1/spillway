@@ -70,7 +70,7 @@ class SceneTest(unittest.TestCase):
         self.assertLess(centroid_y(), y0 - 1.0)
 
     def test_all_scenes_registered(self):
-        self.assertEqual(sorted(SCENES), ["calm", "drops", "mixing", "obstacles", "plume"])
+        self.assertEqual(sorted(SCENES), ["calm", "drops", "mixing", "obstacles", "plume", "smoke"])
 
     def test_mixing_scene_winds_two_conserved_dyes_together(self):
         import math
@@ -87,6 +87,26 @@ class SceneTest(unittest.TestCase):
         self.assertGreater(overlap(), 0.2)
         self.assertLess(abs(sim.dye_mass() - m1) / m1, 1e-12)
         self.assertLess(abs(sim.dye2_mass() - m2) / m2, 1e-12)
+
+
+class CoolingSmokeTest(unittest.TestCase):
+    def test_heat_settles_while_smoke_accumulates(self):
+        scene = get_scene("smoke", n=20)
+        sim = scene.make_solver()
+        heat, smoke = {}, {}
+        for frame in range(120):
+            scene.sources(sim, frame)
+            sim.step()
+            self.assertLess(sim.max_divergence(), 1e-10)
+            if frame + 1 in (80, 120):
+                heat[frame + 1], smoke[frame + 1] = sim.heat_content(), sim.dye_mass()
+        # cooling balances the injected heat ...
+        self.assertAlmostEqual(heat[120] / heat[80], 1.0, delta=0.02)
+        # ... while the passive smoke keeps piling up
+        self.assertGreater(smoke[120], 1.4 * smoke[80])
+        # heat, not the smoke, does the lifting
+        self.assertEqual(sim.buoyancy, 0.0)
+        self.assertGreater(max(sim.v), 0.5)
 
 
 class ObstacleMapTest(unittest.TestCase):

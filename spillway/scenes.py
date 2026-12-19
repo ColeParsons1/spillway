@@ -25,12 +25,15 @@ class Scene:
         n = self.n
         return FluidSolver(n, n, dt=self.dt, viscosity=self.viscosity,
                            diffusion=self.diffusion, buoyancy=self.buoyancy,
-                           dye_decay=self.dye_decay, solid=self.obstacles(n))
+                           dye_decay=self.dye_decay, solid=self.obstacles(n),
+                           heat_buoyancy=self.heat_buoyancy, cooling=self.cooling)
 
     viscosity = 0.0
     diffusion = 0.0
     buoyancy = 0.0
     dye_decay = 0.0
+    heat_buoyancy = 0.0
+    cooling = 0.0
     two_dyes = False
 
     def sources(self, sim: FluidSolver, frame: int):
@@ -163,6 +166,24 @@ class Mixing(Scene):
                 sim.v[f] = w * dx
 
 
+class CoolingSmoke(Scene):
+    """Passive smoke carried up by heat that cools on the way."""
+    name = "smoke"
+    description = "Passive smoke lifted by heat that cools as it rises"
+    diffusion = 0.002
+    heat_buoyancy = 6.0
+    cooling = 1.5
+
+    def sources(self, sim, frame):
+        n = self.n
+        s = n / 64.0
+        wob = 1.0 * math.sin(frame * 0.11) + self.rng.uniform(-0.4, 0.4)
+        x = n / 2 + wob * s
+        sim.add_dye(x, 5 * s, 3.0 * s, 0.5)
+        sim.add_heat(x, 5 * s, 3.0 * s, 1.0)
+        sim.add_velocity(x, 5 * s, 3.0 * s, 0.0, 4.0 * s)
+
+
 class Calm(Scene):
     """No sources at all: a closed box for conservation experiments."""
     name = "calm"
@@ -208,7 +229,7 @@ def parse_obstacle_map(text, n):
     return mask
 
 
-SCENES = {cls.name: cls for cls in (Plume, Obstacles, DyeDrops, Mixing, Calm)}
+SCENES = {cls.name: cls for cls in (Plume, Obstacles, DyeDrops, Mixing, CoolingSmoke, Calm)}
 
 
 def get_scene(name: str, n: int = 64, seed: int = 0) -> Scene:
