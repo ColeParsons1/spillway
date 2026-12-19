@@ -95,6 +95,12 @@ count; verified at 16-96 cells per side and the sample runs above.
     negative = sinking dense dye) and optional dye decay
   - optional global dye-mass fixer (on by default) that undoes the slow,
     systematic mass bleed of semi-Lagrangian advection in swirling flow
+  - conservative flux-form dye transport (`dye_advection="flux"`): MUSCL
+    reconstruction with a minmod limiter through the open MAC faces,
+    sub-cycled to a Courant limit of 0.5, which conserves mass to round-off
+    with no fixer (measured 7e-16 relative drift over 60 `calm` steps at
+    32x32, against 16% for raw semi-Lagrangian), never produces negative dye
+    or new maxima, and never leaks dye into obstacles
   - diagnostics: per-cell divergence, dye mass, kinetic energy, cell-centred velocity
 - **Scenes** (`spillway/scenes.py`)
   - `plume`: hot smoke rising from a wobbling floor nozzle

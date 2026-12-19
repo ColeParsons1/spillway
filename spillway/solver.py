@@ -91,13 +91,17 @@ class BandedCholesky:
         return x[:n]
 
 
+DYE_ADVECTION = ("semi-lagrangian", "flux")
+
+
 class FluidSolver:
     """2-D incompressible fluid with a passive-but-buoyant dye field."""
 
     def __init__(self, nx: int = 64, ny: int = 64, dt: float = 0.05,
                  viscosity: float = 0.0, diffusion: float = 0.0,
                  buoyancy: float = 0.0, dye_decay: float = 0.0,
-                 diffuse_iters: int = 8, solid=None, conserve_dye: bool = True):
+                 diffuse_iters: int = 8, solid=None, conserve_dye: bool = True,
+                 dye_advection: str = "semi-lagrangian"):
         self.nx, self.ny = nx, ny
         self.dt = dt
         self.viscosity = viscosity
@@ -106,6 +110,10 @@ class FluidSolver:
         self.dye_decay = dye_decay
         self.diffuse_iters = diffuse_iters
         self.conserve_dye = conserve_dye
+        if dye_advection not in DYE_ADVECTION:
+            raise ValueError("dye_advection must be one of %s" % ", ".join(DYE_ADVECTION))
+        self.dye_advection = dye_advection
+        self.last_dye_substeps = 1
         self.time = 0.0
         self.steps = 0
         n = nx * ny
@@ -163,6 +171,21 @@ class FluidSolver:
             self.cell_nb.append(tuple(nj * nx + ni for ni, nj in
                                       ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1))
                                       if fluid(ni, nj)))
+        # flux-form dye stencils: (face, upwind-left cell, left, right,
+        # downwind-right cell); missing/solid outer cells repeat the inner one
+        def cell_or(i, j, fallback):
+            return j * nx + i if fluid(i, j) else fallback
+        self.u_flux = []
+        for f in self.u_open:
+            j, i = divmod(f, nu)
+            L, R = j * nx + i - 1, j * nx + i
+            self.u_flux.append((f, cell_or(i - 2, j, L), L, R, cell_or(i + 1, j, R)))
+        self.v_flux = []
+        for f in self.v_open:
+            j, i = divmod(f, nx)
+            B, T = (j - 1) * nx + i, j * nx + i
+            self.v_flux.append((f, cell_or(i, j - 2, B), B, T, cell_or(i, j + 1, T)))
+
         u_open_set = set(self.u_open)
         self.u_nb = []
         for f in self.u_open:
@@ -358,6 +381,63 @@ class FluidSolver:
         self.u, self.v = u1, v1
 
     def advect_dye(self):
+        if self.dye_advection == "flux":
+            self.advect_dye_flux()
+        else:
+            self.advect_dye_semi_lagrangian()
+        if self.dye_decay > 0.0:
+            k = max(0.0, 1.0 - self.dye_decay * self.dt)
+            self.dye = [x * k for x in self.dye]
+
+    def advect_dye_flux(self, max_courant=0.5):
+        """Conservative finite-volume dye transport (MUSCL, minmod limiter).
+
+        Dye moves only as fluxes through open faces, so whatever leaves one
+        cell enters its neighbour: total mass is conserved to round-off with
+        no global correction, and nothing ever leaks into obstacles or
+        walls.  The step is sub-cycled so that no cell's outgoing Courant
+        numbers sum to more than ``max_courant``, which keeps the limited
+        scheme free of negative dye.
+        """
+        u, v, dt = self.u, self.v, self.dt
+        cl, cr, cb, ct = self.c_left, self.c_right, self.c_bot, self.c_top
+        worst = 0.0
+        for c in self.fluid_cells:
+            out = (max(0.0, -u[cl[c]]) + max(0.0, u[cr[c]])
+                   + max(0.0, -v[cb[c]]) + max(0.0, v[ct[c]]))
+            if out > worst:
+                worst = out
+        sub = max(1, int(math.ceil(worst * dt / max_courant - 1e-12)))
+        self.last_dye_substeps = sub
+        h = dt / sub
+        q = self.dye
+        for _ in range(sub):
+            q = list(q)
+            src = list(q)
+            for vel, stencils in ((u, self.u_flux), (v, self.v_flux)):
+                for f, a, L, R, b in stencils:
+                    w = vel[f]
+                    if w == 0.0:
+                        continue
+                    c = w * h
+                    if w > 0.0:
+                        qc = src[L]
+                        d1, d2 = qc - src[a], src[R] - qc
+                        frac = 1.0 - c
+                    else:
+                        qc = src[R]
+                        d1, d2 = src[b] - qc, qc - src[L]
+                        frac = 1.0 + c
+                    # minmod slope
+                    if d1 * d2 > 0.0:
+                        slope = d1 if abs(d1) < abs(d2) else d2
+                        qc += (0.5 * frac * slope) if w > 0.0 else (-0.5 * frac * slope)
+                    flux = c * qc
+                    q[L] -= flux
+                    q[R] += flux
+        self.dye = q
+
+    def advect_dye_semi_lagrangian(self):
         nx, ny = self.nx, self.ny
         u, v, q0 = self.u, self.v, self.dye
         self._u_src, self._v_src = u, v
@@ -381,9 +461,6 @@ class FluidSolver:
             if after > 1e-12 and before > 0.0:
                 k = before / after
                 q1 = [x * k for x in q1]
-        if self.dye_decay > 0.0:
-            k = max(0.0, 1.0 - self.dye_decay * self.dt)
-            q1 = [x * k for x in q1]
         self.dye = q1
 
     def apply_buoyancy(self):
