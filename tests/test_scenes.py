@@ -1,6 +1,6 @@
 import unittest
 
-from spillway.scenes import SCENES, get_scene
+from spillway.scenes import SCENES, get_scene, parse_obstacle_map
 
 
 class SceneTest(unittest.TestCase):
@@ -71,6 +71,38 @@ class SceneTest(unittest.TestCase):
 
     def test_all_scenes_registered(self):
         self.assertEqual(sorted(SCENES), ["calm", "drops", "obstacles", "plume"])
+
+
+class ObstacleMapTest(unittest.TestCase):
+    def test_top_line_is_the_top_of_the_box_and_art_is_stretched(self):
+        mask = parse_obstacle_map("#...\n....\n....\n...#\n", 8)
+        at = lambda i, j: mask[j * 8 + i]
+        self.assertTrue(at(0, 7) and at(1, 6))          # top-left block
+        self.assertTrue(at(7, 0) and at(6, 1))          # bottom-right block
+        self.assertFalse(at(0, 0) or at(7, 7))
+        self.assertEqual(sum(mask), 8)
+
+    def test_ragged_lines_blank_edges_and_markers(self):
+        mask = parse_obstacle_map("\n\nX@\n#\n\n", 4)
+        self.assertEqual(sum(mask), 8 + 4)              # whole top half, left quarter of the bottom
+        for bad in ("", "   \n", "##\n##"):
+            with self.assertRaises(ValueError):
+                parse_obstacle_map(bad, 4)
+
+    def test_runner_adds_map_and_keeps_physics(self):
+        import os
+        from spillway.run import main, simulate
+        art = "........\n........\n..####..\n........\n........\n........\n"
+        meta, frames, solid, stats = simulate("plume", frames=8, n=16, obstacle_map=art)
+        self.assertEqual(sum(solid), sum(parse_obstacle_map(art, 16)))
+        self.assertLess(max(s["div"] for s in stats), 1e-10)
+        for c, sd in enumerate(solid):
+            if sd:
+                self.assertEqual(frames[-1][c], 0.0)
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        rc = main(["--scene", "calm", "--frames", "2", "--size", "16", "--quiet", "--out", os.devnull,
+                   "--obstacles", os.path.join(here, "examples", "funnel.txt")])
+        self.assertEqual(rc, 0)
 
 
 class SceneDeterminismTest(unittest.TestCase):

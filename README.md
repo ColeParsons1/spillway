@@ -177,9 +177,24 @@ Options:
 | `--seed` | 0 | seed for nozzle jitter and drop schedule |
 | `--substeps` | 1 | solver steps per recorded frame (at least 1) |
 | `--vorticity` | 0 | vorticity confinement strength (0.3-1 keeps small eddies alive) |
+| `--obstacles FILE` | off | ASCII obstacle map (`#` = solid, first line = top) stretched over the grid and added to the scene's obstacles |
 | `--stats FILE` | off | also write per-frame stats (time, dye mass, kinetic energy, max divergence) as `.csv` or `.json` |
 | `--advection` | `flux` | dye transport: `flux` (conservative) or `semi-lagrangian` |
 | `--out` | `player.html` | output file (directories are created) |
+
+Any scene can be given extra obstacles drawn as ASCII art. `#`, `X` or `@` marks
+solid, the first line is the top of the box, and the art is stretched to the grid
+(nearest neighbour), so the same file works at any `--size`.
+[`examples/funnel.txt`](examples/funnel.txt) puts a funnel and a baffle over the
+plume:
+
+```
+$ python3 -m spillway --scene plume --frames 80 --size 48 --obstacles examples/funnel.txt --out out/funnel.html
+spillway: scene=plume grid=48x48 frames=80 seed=0 advection=flux
+  frame   40/80  t=  2.00s  dye=  512.51  max|div|=4.9e-15  (4.5s)
+  frame   80/80  t=  4.00s  dye= 1012.51  max|div|=5.6e-15  (8.1s)
+wrote out/funnel.html (33 KB) in 8.3s
+```
 
 Per-frame statistics can be saved for plotting or regression checks:
 

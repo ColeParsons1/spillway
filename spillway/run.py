@@ -12,7 +12,7 @@ import os
 import sys
 import time
 
-from .scenes import SCENES, get_scene
+from .scenes import SCENES, get_scene, parse_obstacle_map
 from .solver import DYE_ADVECTION
 from .viewer import write_player
 
@@ -30,15 +30,20 @@ def validate(frames, n, substeps):
 
 
 def simulate(scene_name="plume", frames=240, n=64, seed=0, substeps=1,
-             progress=None, advection=None, vorticity=None):
+             progress=None, advection=None, vorticity=None, obstacle_map=None):
     """Run a scene; return (meta, dye_frames, solid_mask, stats).
 
-    ``vorticity`` sets the vorticity-confinement strength.  ``advection`` overrides the solver's dye transport scheme
+    ``obstacle_map`` is ASCII art (``#`` = solid) added to the scene's own
+    obstacles.  ``vorticity`` sets the vorticity-confinement strength.  ``advection`` overrides the solver's dye transport scheme
     (``"semi-lagrangian"`` or ``"flux"``).
     """
     validate(frames, n, substeps)
     scene = get_scene(scene_name, n=n, seed=seed)
     sim = scene.make_solver()
+    if obstacle_map is not None:
+        extra = parse_obstacle_map(obstacle_map, n)
+        sim.set_solid([a or b for a, b in zip(sim.solid, extra)])
+        sim.project()
     if advection is not None:
         if advection not in DYE_ADVECTION:
             raise ValueError("unknown advection %r (choose from %s)" % (advection, ", ".join(DYE_ADVECTION)))
@@ -96,6 +101,8 @@ def main(argv=None):
                     help="dye transport: flux (conservative) or semi-lagrangian")
     ap.add_argument("--vorticity", type=float, default=None,
                     help="vorticity confinement strength (0 = off; 0.3-1 keeps eddies alive)")
+    ap.add_argument("--obstacles", metavar="FILE",
+                    help="ASCII obstacle map ('#' = solid, first line = top) stretched over the grid")
     ap.add_argument("--stats", metavar="FILE",
                     help="also write per-frame stats (time, dye mass, energy, divergence) as .csv or .json")
     ap.add_argument("--quiet", action="store_true")
@@ -104,7 +111,12 @@ def main(argv=None):
         validate(args.frames, args.size, args.substeps)
         if args.vorticity is not None and args.vorticity < 0:
             raise ValueError("--vorticity must be >= 0")
-    except ValueError as exc:
+        obstacle_map = None
+        if args.obstacles:
+            with open(args.obstacles, encoding="utf-8") as fh:
+                obstacle_map = fh.read()
+            parse_obstacle_map(obstacle_map, args.size)
+    except (ValueError, OSError) as exc:
         ap.error(str(exc))
 
     t0 = time.time()
@@ -120,7 +132,7 @@ def main(argv=None):
           % (args.scene, args.size, args.size, args.frames, args.seed, args.advection or "flux"))
     meta, frames, solid, stats = simulate(args.scene, args.frames, args.size,
                                           args.seed, args.substeps, progress, args.advection,
-                                          args.vorticity)
+                                          args.vorticity, obstacle_map)
     out_dir = os.path.dirname(args.out)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)

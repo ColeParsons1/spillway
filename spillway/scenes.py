@@ -141,6 +141,35 @@ class Calm(Scene):
         return sim
 
 
+def parse_obstacle_map(text, n):
+    """Solid mask (row-major, y up) from ASCII art scaled to an n x n grid.
+
+    ``#`` (or ``X``/``@``) marks solid, anything else is fluid; the first
+    line is the top of the box.  Lines may differ in length (short lines are
+    fluid on the right) and the art is stretched nearest-neighbour to fit.
+    """
+    lines = [l.rstrip("\n\r") for l in text.splitlines()]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if not lines:
+        raise ValueError("obstacle map is empty")
+    rows, cols = len(lines), max(len(l) for l in lines)
+    if cols == 0:
+        raise ValueError("obstacle map is empty")
+    mask = [False] * (n * n)
+    for j in range(n):
+        r = lines[rows - 1 - min(rows - 1, int((j + 0.5) * rows / n))]
+        for i in range(n):
+            c = int((i + 0.5) * cols / n)
+            if c < len(r) and r[c] in "#X@":
+                mask[j * n + i] = True
+    if all(mask):
+        raise ValueError("obstacle map leaves no fluid")
+    return mask
+
+
 SCENES = {cls.name: cls for cls in (Plume, Obstacles, DyeDrops, Calm)}
 
 
